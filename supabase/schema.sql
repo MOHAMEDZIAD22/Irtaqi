@@ -263,3 +263,12 @@ grant execute on function teaches(uuid) to authenticated;
 grant execute on function create_school(text, text, text) to authenticated;
 grant execute on function join_school(text, text) to authenticated;
 grant execute on function parent_view(text) to anon, authenticated;
+
+-- Added later by migration_002_student_history.sql
+create policy "teachers read full history of their current students" on sessions
+  for select using (exists (select 1 from students st where st.id = sessions.student_id and teaches(st.halaqa_id)));
+
+create policy "teachers read parts of their current students' history" on session_parts
+  for select using (exists (
+    select 1 from sessions s join students st on st.id = s.student_id
+    where s.id = session_parts.session_id and teaches(st.halaqa_id)));

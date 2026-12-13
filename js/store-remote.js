@@ -171,6 +171,13 @@ export async function saveStudent(s) {
   return studentToApp(rows[0]);
 }
 
+// Move a student to another halaqa. Sessions are not changed, so history stays.
+// The database only allows this for the school owner/admin (Row Level Security).
+export async function moveStudent(id, halaqaId) {
+  const rows = check(await (await db()).from('students').update({ halaqa_id: halaqaId }).eq('id', id).select());
+  if (!rows.length) throw new Error('Not allowed');
+}
+
 export async function deleteStudent(id) {
   check(await (await db()).from('students').delete().eq('id', id));
 }

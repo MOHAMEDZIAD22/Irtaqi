@@ -89,6 +89,15 @@ export async function saveStudent(student) {
   return student;
 }
 
+// Move a student to another halaqa. Their sessions are NOT changed, so the full
+// history stays with them (each old session still remembers where it happened).
+export async function moveStudent(id, halaqaId) {
+  const data = load();
+  const st = data.students.find((s) => s.id === id);
+  if (st) st.halaqaId = halaqaId;
+  persist(data);
+}
+
 export async function deleteStudent(id) {
   const data = load();
   data.students = data.students.filter((s) => s.id !== id);

@@ -134,6 +134,11 @@ const STRINGS = {
     role_admin: 'Admin',
     role_teacher: 'Teacher',
     offline: 'Cannot reach the server. Check your internet.',
+    moveStudent: 'Move to another halaqa',
+    moveHelp: 'For example from level 1 to level 2. The full history stays with the student.',
+    move: 'Move',
+    moved: 'Student moved',
+    confirmMove: 'Move this student to',
   },
   ar: {
     appName: 'ارتقِ',
@@ -266,6 +271,11 @@ const STRINGS = {
     role_admin: 'مشرف',
     role_teacher: 'معلم',
     offline: 'تعذّر الاتصال بالخادم. تحقق من الإنترنت.',
+    moveStudent: 'نقل إلى حلقة أخرى',
+    moveHelp: 'مثلاً من المستوى الأول إلى الثاني. يبقى سجل الطالب كاملاً معه.',
+    move: 'نقل',
+    moved: 'تم نقل الطالب',
+    confirmMove: 'نقل هذا الطالب إلى',
   },
 };
 

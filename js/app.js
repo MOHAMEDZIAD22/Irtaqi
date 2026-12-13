@@ -61,11 +61,12 @@ function fmt(n) {
 
 // One line describing a recited part, e.g. "Al-Mulk 1–15 · 90%"
 function describePart(p, program) {
+  // Show what the record holds, not what the halaqa does now: a student moved from
+  // Noorani Qaida to Tajweed keeps showing old lessons as lessons.
   const bits = [];
-  if (program === 'qaida') {
-    if (p.lesson != null) bits.push(`${t('lesson')} ${p.lesson}`);
-    if (p.page != null) bits.push(`${t('page')} ${p.page}`);
-  } else {
+  if (p.lesson != null) bits.push(`${t('lesson')} ${p.lesson}`);
+  if (p.page != null) bits.push(`${t('page')} ${p.page}`);
+  {
     if (p.topic) bits.push(esc(p.topic));
     if (p.surah) {
       const range = p.fromAyah != null ? ` ${p.fromAyah}${p.toAyah != null ? `–${p.toAyah}` : ''}` : '';
@@ -745,6 +746,24 @@ async function renderStudent(id) {
   if (!h) return renderNotFound();
   const sessions = await store.listSessionsForStudent(id);
 
+  // Move to another halaqa (for example Noorani level 1 -> level 2). History stays.
+  let moveBox = '';
+  const school = isDemo() ? null : await store.account.currentSchool();
+  if (isDemo() || school?.role !== 'teacher') {
+    const others = (await store.listHalaqat()).filter((x) => x.id !== h.id);
+    if (others.length) {
+      moveBox = `
+      <section class="card">
+        <strong>${t('moveStudent')}</strong>
+        <div class="muted small">${t('moveHelp')}</div>
+        <div class="row" style="margin-top:8px">
+          <select id="moveTo" class="grow">${others.map((x) => `<option value="${x.id}">${esc(x.name)} · ${t(`prog_${x.program}`)}</option>`).join('')}</select>
+          <button class="btn secondary" id="move">${t('move')}</button>
+        </div>
+      </section>`;
+    }
+  }
+
   app.innerHTML = `
     ${topbar(student.name, `#/h/${h.id}`)}
     <main>
@@ -766,6 +785,7 @@ async function renderStudent(id) {
         <strong>${t('history')}</strong>
         ${historyList(sessions, h.program, { canDelete: true }) || `<div class="muted">${t('never')}</div>`}
       </section>
+      ${moveBox}
       <button class="btn danger" id="delStudent">${t('delete')} · ${esc(student.name)}</button>
     </main>`;
 
@@ -782,6 +802,14 @@ async function renderStudent(id) {
     await store.deleteSession(b.dataset.del);
     render();
   }));
+  $('#move')?.addEventListener('click', async () => {
+    const target = $('#moveTo').value;
+    const name = $('#moveTo').selectedOptions[0].textContent;
+    if (!confirm(`${t('confirmMove')} ${name}?`)) return;
+    await store.moveStudent(student.id, target);
+    toast(t('moved'));
+    location.hash = `#/h/${target}`;
+  });
   $('#delStudent').addEventListener('click', async () => {
     if (!confirm(t('confirmDelete'))) return;
     await store.deleteStudent(student.id);

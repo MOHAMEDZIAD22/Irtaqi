@@ -18,6 +18,7 @@ export const listStudents = call('listStudents');
 export const getStudent = call('getStudent');
 export const saveStudent = call('saveStudent');
 export const deleteStudent = call('deleteStudent');
+export const moveStudent = call('moveStudent');
 export const listSessionsForStudent = call('listSessionsForStudent');
 export const listSessionsForHalaqa = call('listSessionsForHalaqa');
 export const saveSession = call('saveSession');
