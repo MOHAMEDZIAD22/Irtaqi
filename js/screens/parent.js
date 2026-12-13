@@ -1,19 +1,78 @@
-// Parent page (read-only, opened with the secret link).
+// Parent page (read-only, opened with the secret link), linking a parent's Google account,
+// and the signed-in parent's list of children.
 // (Split out of app.js in v1.16.0; nothing in the code changed.)
 
 import * as store from '../store.js';
 import { render } from '../app.js';
 import { getLang, setLang, t } from '../i18n.js';
-import { installCard } from '../install.js';
+import { installCard, wireInstallCard } from '../install.js';
+import { isDemo } from '../config.js';
 import { notifyCard } from '../notify.js';
-import { renderNotFound } from './home.js';
 import { attendanceSummary, fold, historyList, progressPanel, progressSummary, testsCard } from './progress-cards.js';
 import { $, app, describePart, dn, friendlyError, isNetworkError, toast, topbar } from '../ui.js';
 import { esc, todayISO } from '../util.js';
 
+// Card on the parent page: link this child to the parent's Google account.
+async function linkCard(token) {
+  if (isDemo()) return '';
+  let user = null;
+  let linked = false;
+  try {
+    user = await store.account.currentUser();
+    if (user) linked = (await store.account.myChildren()).some((k) => k.token === token);
+  } catch { /* offline: just show nothing */ return ''; }
+  if (linked) {
+    return `<div class="muted small linked-line">✓ ${t('linkedTo')} ${esc(user.email || '')} · <a href="#/children">${t('myChildren')}</a></div>`;
+  }
+  return `
+    <section class="card">
+      <strong>🔗 ${t('linkTitle')}</strong>
+      <div class="muted small">${t('linkHelp')}</div>
+      <div class="btn-row">
+        <button class="btn secondary" id="linkBtn">${user ? `${t('linkThisAccount')} (${esc(user.email || '')})` : t('linkWithGoogle')}</button>
+      </div>
+    </section>`;
+}
+
+// The link does not open (wrong, changed, or closed by the teacher).
+function renderLinkClosed(token) {
+  app.innerHTML = `
+    ${topbar(t('appName'))}
+    <main>
+      <section class="card">
+        <strong>🔒 ${t('linkClosedTitle')}</strong>
+        <p class="muted">${t('linkClosedHelp')}</p>
+        ${isDemo() ? '' : `<div class="btn-row"><button class="btn" id="g">${t('linkWithGoogle')}</button></div>`}
+      </section>
+    </main>`;
+  $('#g')?.addEventListener('click', async () => {
+    try { await store.account.signInWithGoogle({ linkToken: token }); } catch (e) { toast(friendlyError(e), true); }
+  });
+}
+
+// A signed-in parent's children (#/children).
+export async function renderMyChildren() {
+  const kids = await store.account.myChildren();
+  const user = await store.account.currentUser();
+  app.innerHTML = `
+    ${topbar(t('myChildren'))}
+    <main>
+      ${installCard()}
+      ${kids.length ? kids.map((k) => `
+        <a class="card" href="#/p/${esc(k.token)}">
+          <strong>${esc(getLang() === 'ar' && k.nameAr ? k.nameAr : k.name)}</strong>
+          <div class="muted">${esc(getLang() === 'ar' && k.halaqaAr ? k.halaqaAr : k.halaqa)}</div>
+        </a>`).join('') : `<div class="empty-state">${t('noChildren')}</div>`}
+      <p class="muted small" style="text-align:center">${esc(user?.email || '')}</p>
+      <div class="btn-row" style="justify-content:center"><button class="btn danger" id="out">${t('logout')}</button></div>
+    </main>`;
+  wireInstallCard();
+  $('#out').addEventListener('click', async () => { await store.account.signOut(); location.hash = '#/'; render(); });
+}
+
 export async function renderParent(token) {
   const view = await store.getParentView(token);
-  if (!view) return renderNotFound();
+  if (!view) return renderLinkClosed(token);
   const { student, halaqa: h, sessions } = view;
   const homework = sessions.find((s) => s.next)?.next;
   const won = (view.awards || []).map((k) => t(k));
@@ -24,6 +83,7 @@ export async function renderParent(token) {
     <main>
       ${installCard()}
       <h2>${t('progressOf')} ${esc(dn(student))}</h2>
+      ${await linkCard(token)}
       ${notifyCard(token)}
       <div class="muted" style="margin-bottom:12px">${view.school ? `${esc(view.school)} · ` : ''}${esc(dn(h))} · ${t(`prog_${h.program}`)}</div>
       ${won.length ? `<section class="card"><strong>🏆 ${t('awards')}</strong><div>${won.map((w) => `<span class="pill" style="margin:6px 4px 0 0">${w}</span>`).join('')}</div></section>` : ''}
@@ -57,4 +117,16 @@ export async function renderParent(token) {
     } catch (e) { toast(friendlyError(e), true); }
   });
   $('#lang').addEventListener('click', () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); render(); });
+  $('#linkBtn')?.addEventListener('click', async () => {
+    $('#linkBtn').disabled = true;
+    try {
+      if (await store.account.currentUser()) {
+        const sid = await store.account.linkParent(token);
+        toast(sid ? t('linkDone') : t('linkFailed'), !sid);
+        render();
+      } else {
+        await store.account.signInWithGoogle({ linkToken: token }); // goes to Google and back
+      }
+    } catch (e) { toast(friendlyError(e), true); $('#linkBtn').disabled = false; }
+  });
 }

@@ -4,7 +4,8 @@
 //   scope: 'part:new' | 'part:near' | 'part:far' | 'part:main' | 'next' | 'session'
 //   key:   the field (surah, fromAyah, toAyah, score, ...)
 //   error: an i18n key (errAyahRange, errScoreRange, ...)
-// The same function is used by the form (to point at the field) and by the store (as a last guard).
+// The same function is used by the record form (to point at the field) and by store.saveSession
+// in js/store.js (as a last guard, for any other caller).
 
 import { SURAHS } from './surahs.js';
 

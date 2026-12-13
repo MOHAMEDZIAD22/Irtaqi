@@ -13,6 +13,7 @@ const TEXT = {
       <li>Recitation records: surah, ayahs, grades, mistakes, akhlaq, homework and the teacher's notes.</li>
       <li>Attendance.</li>
       <li>For teachers: name, email and which school and halaqat they teach.</li>
+      <li>For parents who link a Google account: their email and which child it is linked to.</li>
     </ul>
     <p>Irtaqi does <b>not</b> ask for the child's photo, birth date, address, or phone number.</p>
 
@@ -26,6 +27,8 @@ const TEXT = {
       <li>The parents, through a secret link. Anyone who has the link can see the child's page,
       so please do not post it in a group. If it was shared by mistake, ask the teacher for a
       <b>new link</b>: the old one stops working at once.</li>
+      <li>Parents can also link their Google account to their child. The teacher then sees that
+      parent's email, and can close the link so only linked parents can open the page.</li>
       <li>Teachers from other schools cannot see it.</li>
     </ul>
 
@@ -57,6 +60,7 @@ const TEXT = {
       <li>سجل التسميع: السورة والآيات والدرجات والأخطاء والأخلاق والواجب وملاحظات المعلم.</li>
       <li>الحضور والغياب.</li>
       <li>للمعلمين: الاسم والبريد الإلكتروني، والمدرسة والحلقات التي يدرّسونها.</li>
+      <li>لأولياء الأمور الذين يربطون حساب Google: البريد الإلكتروني، والطفل المرتبط به.</li>
     </ul>
     <p>لا يطلب «ارتقِ» صورة الطفل ولا تاريخ ميلاده ولا عنوانه ولا رقم هاتفه.</p>
 
@@ -69,6 +73,8 @@ const TEXT = {
       <li>معلمو الطفل، ومديرو مدرسته.</li>
       <li>ولي الأمر عبر رابط سرّي. كل من يملك الرابط يستطيع رؤية صفحة الطفل، فلا تنشره في مجموعة.
       إذا أُرسل بالخطأ، اطلب من المعلم <b>رابطاً جديداً</b>، فيتوقف الرابط القديم فوراً.</li>
+      <li>يمكن لولي الأمر أيضاً ربط حسابه في Google بطفله. عندها يرى المعلم بريد ولي الأمر، ويستطيع إغلاق
+      الرابط بحيث لا يفتح الصفحة إلا أولياء الأمور المرتبطون.</li>
       <li>معلمو المدارس الأخرى لا يستطيعون رؤيتها.</li>
     </ul>
 

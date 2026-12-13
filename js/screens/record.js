@@ -301,7 +301,7 @@ export async function renderRecord(h, preselectId) {
       // Check the numbers first (ayah 9 to 3, 150%, -4 mistakes ... are refused here).
       const problem = validateSession(record, { program: h.program, qaidaLessons: h.qaidaLessons || 17 });
       if (problem) { showProblem(problem); return; }
-      const saved = await store.saveSession(record);
+      const saved = await store.saveSession(record, { program: h.program, qaidaLessons: h.qaidaLessons || 17 });
       // This replaced a session that was stuck in the outbox: remove the stuck copy.
       if (fixingQid) { store.removeStuck(fixingQid); fixingQid = null; }
       const name = dn(students.find((s) => s.id === studentId) || { name: '' });

@@ -24,7 +24,7 @@ import { renderCertificate, renderParentCertificate } from './screens/certificat
 import { renderDashboard } from './screens/dashboard.js';
 import { renderHalaqa, renderHalaqaForm } from './screens/halaqa.js';
 import { renderHome, renderNotFound, renderWelcome } from './screens/home.js';
-import { renderParent } from './screens/parent.js';
+import { renderMyChildren, renderParent } from './screens/parent.js';
 import { renderRecord } from './screens/record.js';
 import { renderParentReport, renderTeacherReport } from './screens/report.js';
 import { renderSchool } from './screens/school.js';
@@ -63,6 +63,9 @@ export async function render() {
   if (!isDemo() && (state.pendingRecovery || (client_ready() && store.account.isRecovering()))) return renderNewPassword();
 
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  // Every part of the address is an id, token, date or word: letters, digits, "-", "_", ".".
+  // Anything else (for example "<script>") is refused here, before any page uses it.
+  if (parts.some((x) => !/^[\w.-]{1,80}$/.test(x))) { applyLang(); return renderNotFound(); }
   window.scrollTo(0, 0);
 
   // Lesson 2 (Ghiras v125, v139): load the data first, then draw. Each page checks
@@ -79,6 +82,17 @@ export async function render() {
       const acc = store.account;
       let user = null;
       try { user = await acc.currentUser(); } catch (e) { console.error(e); toast(t('offline'), true); }
+      // Back from Google after "Link my account" on a child's page: finish linking, go back there.
+      const pendingLink = localStorage.getItem('irtaqi.pendingLink');
+      if (user && pendingLink) {
+        localStorage.removeItem('irtaqi.pendingLink');
+        try {
+          const sid = await acc.linkParent(pendingLink);
+          toast(sid ? t('linkDone') : t('linkFailed'), !sid);
+        } catch (e) { toast(friendlyError(e), true); }
+        location.hash = `#/p/${pendingLink}`;
+        return;
+      }
       // Invite link: #/join/CODE. Remember the code until the teacher has an account.
       if (parts[0] === 'join' && parts[1]) {
         try { localStorage.setItem(PENDING_JOIN, parts[1]); } catch { /* ignore */ }
@@ -91,8 +105,14 @@ export async function render() {
         return renderAuth('login');
       }
       if (localStorage.getItem(PENDING_JOIN)) return await finishJoin();
+      if (parts[0] === 'children') return await renderMyChildren();
       const school = await acc.currentSchool();
-      if (!school) return renderOnboarding();
+      if (!school) {
+        // A parent (linked children, no school) gets their children, not the teacher setup.
+        const kids = await acc.myChildren().catch(() => []);
+        if (kids.length) return await renderMyChildren();
+        return renderOnboarding();
+      }
       if (parts[0] === 'school') return await renderSchool(school);
     }
 

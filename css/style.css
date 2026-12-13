@@ -402,3 +402,4 @@ hr.soft { border: 0; border-top: 1px solid var(--line, #e5e3dc); margin: 14px 0;
 /* v1.17: wrong number in the form, and the "not sent" warning */
 input.invalid, select.invalid { border-color: #b3261e !important; box-shadow: 0 0 0 3px rgba(179, 38, 30, .15); }
 a.warn-card { display: block; text-decoration: none; color: #7a1e16; background: #fdecea; border-color: #f2b8b5; }
+.linked-line { margin: -4px 0 12px; }

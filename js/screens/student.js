@@ -44,6 +44,9 @@ export async function renderStudent(id) {
     }
   }
 
+  // Parents who linked their Google account to this student (online only).
+  const guardians = isDemo() ? [] : await store.studentGuardians(student.id).catch(() => []);
+
   app.innerHTML = `
     ${topbar(dn(student), `#/h/${h.id}`)}
     <main>
@@ -64,6 +67,16 @@ export async function renderStudent(id) {
           <button class="btn secondary grow" id="copy">${t('copyLink')}</button>
         </div>
         ${isDemo() ? `<div class="muted small" style="margin-top:6px">${t('parentLinkDemo')}</div>` : ''}
+        ${isDemo() ? '' : `
+        <div class="guardians">
+          <div class="muted small" style="margin-top:10px">${t('linkedParents')}:</div>
+          ${guardians.length ? guardians.map((g) => `
+            <div class="row session"><span class="grow small">${esc(g.email || '')}</span>
+              <button class="linkish small" data-unlink="${esc(g.id)}">${t('unlink')}</button></div>`).join('')
+            : `<div class="muted small">${t('noLinkedParents')}</div>`}
+          <label class="check" style="margin-top:10px"><input type="checkbox" id="closeLink" ${student.linkClosed ? 'checked' : ''}> ${t('closeLink')}</label>
+          <div class="muted small">${t('closeLinkHelp')}</div>
+        </div>`}
         <button class="linkish small" id="resetLink" style="margin-top:8px">↻ ${t('resetLink')}</button>
       </section>
       ${testsCard(sessions)}
@@ -96,6 +109,20 @@ export async function renderStudent(id) {
     try { await navigator.clipboard.writeText(url); toast(t('copied')); }
     catch { prompt(t('parentLink'), url); }
   });
+  $('#closeLink')?.addEventListener('change', async (e) => {
+    const closing = e.target.checked;
+    // Closing with nobody linked locks every parent out: say so first.
+    if (closing && !guardians.length && !confirm(t('closeLinkNoParents'))) { e.target.checked = false; return; }
+    try {
+      await store.setLinkClosed(student.id, closing);
+      toast(closing ? t('linkNowClosed') : t('linkNowOpen'));
+    } catch (err) { e.target.checked = !closing; toast(friendlyError(err), true); }
+  });
+  $$('[data-unlink]').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm(t('unlinkConfirm'))) return;
+    try { await store.unlinkParent(student.id, b.dataset.unlink); toast(t('unlinked')); render(); }
+    catch (err) { toast(friendlyError(err), true); }
+  }));
   $('#resetLink').addEventListener('click', async () => {
     if (!confirm(t('resetLinkConfirm'))) return;
     try {

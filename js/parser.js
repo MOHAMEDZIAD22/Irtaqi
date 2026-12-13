@@ -227,12 +227,9 @@ function parseSegment(raw, program) {
     if (rest[0]) out.fromAyah = Number(rest[0]);
     if (rest[1]) out.toAyah = Number(rest[1]);
   }
-  // Drop ayah numbers that cannot exist in this surah.
-  if (out.surah) {
-    const max = surahAyahCount(out.surah);
-    if (out.fromAyah > max) delete out.fromAyah;
-    if (out.toAyah > max) delete out.toAyah;
-  }
+  // Ayah numbers that cannot exist in this surah are kept on purpose: the form's check
+  // (js/validate.js) then points at the field and says the last ayah, instead of the
+  // number silently disappearing.
   return out;
 }
 

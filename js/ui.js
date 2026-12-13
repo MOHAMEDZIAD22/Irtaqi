@@ -42,7 +42,7 @@ export function toast(message, isError = false) {
 
 // Lesson 3 (Ghiras v132-133): every unexpected error is shown, never silent.
 window.addEventListener('error', (e) => toast(friendlyError(e.error || e), true));
-window.addEventListener('unhandledrejection', (e) => toast(`Error: ${e.reason?.message || e.reason}`, true));
+window.addEventListener('unhandledrejection', (e) => toast(friendlyError(e.reason), true));
 
 export const $ = (sel) => app.querySelector(sel);
 export const $$ = (sel) => Array.from(app.querySelectorAll(sel));

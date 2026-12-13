@@ -170,7 +170,9 @@ export async function setNewPassword(password) {
 
 // One tap with a Google (Gmail) account. Google sends the teacher back to this page,
 // already signed in. Needs the Google provider turned on in Supabase (see README).
-export async function signInWithGoogle() {
+export async function signInWithGoogle({ linkToken } = {}) {
+  // A parent linking their account: remember the child, so we can finish after Google sends them back.
+  if (linkToken) localStorage.setItem('irtaqi.pendingLink', linkToken);
   const { error } = await (await db()).auth.signInWithOAuth({
     provider: 'google',
     options: { redirectTo: location.origin + location.pathname },
@@ -182,13 +184,17 @@ export async function signInWithGoogle() {
 }
 
 export async function signOut() {
-  await (await db()).auth.signOut();
+  try {
+    await (await db()).auth.signOut();
+  } finally {
+    // Even when offline (the server call fails), the copies on this phone are removed.
+    forgetCache();
+    myUid = null;
+  }
   // The cached copies of students and sessions belong to this teacher: remove them, so the
   // next person on this phone cannot read them offline. These are only copies of what is on
   // the server. Unsent work in the outbox is NOT removed: it stays tagged with this teacher
   // and is sent when they log in again (nobody else sees or sends it).
-  forgetCache();
-  myUid = null;
 }
 
 export function forgetCache() {
@@ -310,7 +316,7 @@ export async function deleteHalaqa(id) {
 
 // ---------- Students ----------
 
-const studentToApp = (s) => s && ({ id: s.id, halaqaId: s.halaqa_id, name: s.name, nameAr: s.name_ar || '', parentLang: s.parent_lang, parentToken: s.parent_token });
+const studentToApp = (s) => s && ({ id: s.id, halaqaId: s.halaqa_id, name: s.name, nameAr: s.name_ar || '', parentLang: s.parent_lang, parentToken: s.parent_token, linkClosed: Boolean(s.link_closed) });
 
 export async function listStudents(halaqaId) {
   const rows = await cachedRead(`students.${halaqaId}`, async () => check(await (await db()).from('students').select('*').eq('halaqa_id', halaqaId)));
@@ -447,6 +453,33 @@ export async function resetParentLink(studentId) {
   return check(await (await db()).rpc('reset_parent_link', { sid: studentId }));
 }
 
+// ---------- Parent accounts (Google) ----------
+// A parent who has the link can tie their Google account to the child. Then the child shows up
+// whenever they open the app, and the teacher may close the link so only linked parents get in.
+
+export async function linkParent(token) {
+  return check(await (await db()).rpc('link_parent', { token }));
+}
+
+export async function myChildren() {
+  const rows = check(await (await db()).rpc('my_children')) || [];
+  return rows.map((r) => ({ token: r.token, name: r.name, nameAr: r.name_ar || '', halaqa: r.halaqa, halaqaAr: r.halaqa_ar || '' }));
+}
+
+export async function studentGuardians(studentId) {
+  return check(await (await db()).rpc('student_guardians', { sid: studentId })) || [];
+}
+
+export async function unlinkParent(studentId, parentId) {
+  return check(await (await db()).rpc('unlink_parent', { sid: studentId, pid: parentId }));
+}
+
+export async function setLinkClosed(studentId, closed) {
+  const rows = check(await (await db()).from('students').update({ link_closed: Boolean(closed) }).eq('id', studentId).select());
+  if (!rows.length) throw new Error('Not allowed');
+  return studentToApp(rows[0]);
+}
+
 export async function parentAck(token) {
   return check(await (await db()).rpc('parent_ack', { token }));
 }
@@ -506,5 +539,6 @@ export async function getParentView(token) {
     sessions: (data.sessions || []).map(sessionToApp),
     attendance: data.attendance || [],
     awards,
+    linkClosed: Boolean(data.link_closed),
   };
 }

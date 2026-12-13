@@ -308,3 +308,8 @@ export async function getParentView(token) {
 // The demo saves straight to this phone, so nothing is ever stuck.
 export const stuckItems = () => [];
 export function removeStuck() {}
+
+// Parent accounts need the online version (Google sign-in). The demo shows the link only.
+export async function setLinkClosed() { throw new Error('errDemoOnly'); }
+export async function studentGuardians() { return []; }
+export async function unlinkParent() { return false; }

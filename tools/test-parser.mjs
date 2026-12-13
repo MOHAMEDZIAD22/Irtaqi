@@ -38,10 +38,10 @@ const cases = [
     'أحمد الملك ١ الى ١٥ ٩٠٪',
     hifz1,
     { parts: { new: { surah: 67, fromAyah: 1, toAyah: 15, score: 90 } } }],
-  ['Impossible ayah dropped',
+  ['Impossible ayah kept (the form check then shows a clear error)',
     'Ahmad Al-Fatiha 1 to 50',
     hifz1,
-    { studentId: 'a', parts: { new: { surah: 1, fromAyah: 1 } } }],
+    { studentId: 'a', parts: { new: { surah: 1, fromAyah: 1, toAyah: 50 } } }],
   // Review of Dec 2026: Arabic names, hundreds, common surah names, two students.
   ['Arabic name of a student',
     'أحمد الملك من ١ إلى ١٥ تسعين بالمية',

@@ -6,6 +6,7 @@
 import * as local from './store-local.js';
 import * as remote from './store-remote.js';
 import { isDemo } from './config.js';
+import { validateSession } from './validate.js';
 
 const impl = () => (isDemo() ? local : remote);
 const call = (name) => (...args) => impl()[name](...args);
@@ -21,7 +22,14 @@ export const deleteStudent = call('deleteStudent');
 export const moveStudent = call('moveStudent');
 export const listSessionsForStudent = call('listSessionsForStudent');
 export const listSessionsForHalaqa = call('listSessionsForHalaqa');
-export const saveSession = call('saveSession');
+// Last guard: wrong numbers never reach the database or the offline outbox, whoever calls this.
+// (The record form checks first with the halaqa's program, to point at the field.)
+export const saveSession = async (s, rules) => {
+  const program = rules?.program || ((s.parts || []).some((p) => p.lesson != null) ? 'qaida' : 'hifz');
+  const problem = validateSession(s, { program, qaidaLessons: rules?.qaidaLessons || 60 });
+  if (problem) throw new Error(problem.error);
+  return impl().saveSession(s);
+};
 export const deleteSession = call('deleteSession');
 export const getParentView = call('getParentView');
 export const listAttendance = call('listAttendance');
@@ -31,6 +39,9 @@ export const listAttendanceForStudent = call('listAttendanceForStudent');
 export const listAttendanceForHalaqa = call('listAttendanceForHalaqa');
 export const parentAck = call('parentAck');
 export const resetParentLink = call('resetParentLink');
+export const setLinkClosed = call('setLinkClosed');
+export const studentGuardians = call('studentGuardians');
+export const unlinkParent = call('unlinkParent');
 export const lastSeen = call('lastSeen');
 export const pushSubscribe = call('pushSubscribe');
 export const notifyParent = call('notifyParent');
