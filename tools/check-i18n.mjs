@@ -24,6 +24,7 @@ for (const file of readdirSync(jsDir)) {
   }
   // Dynamic keys like t(`prog_${x}`) and t(`part_${x}`): check the known values.
   for (const p of ['hifz', 'tajweed', 'qaida']) if (!en.has(`prog_${p}`)) { console.error(`prog_${p} missing`); errors++; }
+  for (const r of ['owner', 'admin', 'teacher']) if (!en.has(`role_${r}`)) { console.error(`role_${r} missing`); errors++; }
   for (const p of ['new', 'near', 'far', 'main']) if (!en.has(`part_${p}`)) { console.error(`part_${p} missing`); errors++; }
 }
 if (errors) { console.error(`\n${errors} problem(s)`); process.exit(1); }

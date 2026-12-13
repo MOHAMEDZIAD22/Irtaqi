@@ -247,3 +247,6 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); o
 #toast.error { background: var(--danger); }
 
 .empty-state { text-align: center; color: var(--muted); padding: 28px 12px; }
+
+a { color: var(--primary); }
+.card a:not(.btn) { font-weight: 600; }

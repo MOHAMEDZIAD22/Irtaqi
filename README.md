@@ -5,7 +5,10 @@
 Irtaqi helps Quran teachers record each student's recitation **by voice or by typing**, in **English or Arabic**.
 Parents follow their child through a private link. Many schools can use the same website, and each school only sees its own data.
 
-## What works now (v1.0, demo mode)
+## What works now (v1.1)
+
+- **Online mode (Supabase):** teacher accounts, schools, invite links, halaqa teachers, parent links
+- **Demo mode:** tap "Try the demo" on the login screen; data stays on that device
 
 - Language screen on first visit (English / العربية); RTL layout for Arabic
 - Halaqat with a program: **Hifz**, **Tajweed**, or **Noorani Qaida**
@@ -17,7 +20,6 @@ Parents follow their child through a private link. Many schools can use the same
 - Works offline and updates itself (service worker)
 - Backup export / import
 
-In demo mode, data stays in the browser of the device that recorded it.
 
 ## How the online version works (next step)
 

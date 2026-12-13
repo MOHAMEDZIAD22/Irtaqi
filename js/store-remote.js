@@ -1,0 +1,256 @@
+// Online store: the same functions as store-local.js, but the data lives in Supabase.
+// Row Level Security in the database decides what each teacher can see, so this
+// file never has to filter by school or teacher for safety.
+//
+// Database columns use snake_case (from_ayah); the app uses camelCase (fromAyah).
+// The small "toApp" / "toDb" functions translate between the two.
+
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+
+let client = null;
+
+// Load the Supabase library only when it is needed (demo mode never loads it).
+export async function db() {
+  if (client) return client;
+  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+  client = createClient(SUPABASE_URL, SUPABASE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+  });
+  return client;
+}
+
+// Lesson 3: every database error becomes a visible error, never silent.
+function check({ data, error }) {
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+// ---------- Account ----------
+
+export async function currentUser() {
+  const { data } = await (await db()).auth.getSession();
+  return data.session?.user || null;
+}
+
+export async function signIn(email, password) {
+  check(await (await db()).auth.signInWithPassword({ email, password }));
+}
+
+export async function signUp(email, password, name) {
+  const redirect = location.origin + location.pathname;
+  const data = check(await (await db()).auth.signUp({
+    email, password, options: { data: { name }, emailRedirectTo: redirect },
+  }));
+  // If email confirmation is on, there is no session yet.
+  return { needsConfirm: !data.session };
+}
+
+export async function signOut() {
+  await (await db()).auth.signOut();
+}
+
+// ---------- Schools ----------
+
+const SCHOOL_KEY = 'irtaqi.school';
+
+export async function mySchools() {
+  const user = await currentUser();
+  if (!user) return [];
+  const rows = check(await (await db())
+    .from('school_members').select('role, schools(id, name, default_lang, invite_code)')
+    .eq('teacher_id', user.id));
+  return rows.filter((r) => r.schools).map((r) => ({
+    id: r.schools.id, name: r.schools.name, lang: r.schools.default_lang,
+    inviteCode: r.schools.invite_code, role: r.role,
+  }));
+}
+
+export async function currentSchool() {
+  const schools = await mySchools();
+  if (!schools.length) return null;
+  let id = null;
+  try { id = localStorage.getItem(SCHOOL_KEY); } catch { /* ignore */ }
+  return schools.find((s) => s.id === id) || schools[0];
+}
+
+export function chooseSchool(id) {
+  try { localStorage.setItem(SCHOOL_KEY, id); } catch { /* ignore */ }
+}
+
+function myName(user) {
+  return user?.user_metadata?.name || user?.email?.split('@')[0] || 'Teacher';
+}
+
+export async function createSchool(name, lang) {
+  const user = await currentUser();
+  const id = check(await (await db()).rpc('create_school', { school_name: name, lang, teacher_name: myName(user) }));
+  chooseSchool(id);
+  return id;
+}
+
+export async function joinSchool(code) {
+  const user = await currentUser();
+  const id = check(await (await db()).rpc('join_school', { code: code.trim().toLowerCase(), teacher_name: myName(user) }));
+  chooseSchool(id);
+  return id;
+}
+
+export async function schoolTeachers(schoolId) {
+  const rows = check(await (await db())
+    .from('school_members').select('role, teachers(id, name)').eq('school_id', schoolId));
+  return rows.filter((r) => r.teachers).map((r) => ({ id: r.teachers.id, name: r.teachers.name, role: r.role }));
+}
+
+export async function halaqaTeacherIds(halaqaId) {
+  const rows = check(await (await db()).from('halaqa_teachers').select('teacher_id').eq('halaqa_id', halaqaId));
+  return rows.map((r) => r.teacher_id);
+}
+
+export async function setHalaqaTeachers(halaqaId, teacherIds) {
+  const c = await db();
+  check(await c.from('halaqa_teachers').delete().eq('halaqa_id', halaqaId));
+  if (teacherIds.length) {
+    check(await c.from('halaqa_teachers').insert(teacherIds.map((t) => ({ halaqa_id: halaqaId, teacher_id: t }))));
+  }
+}
+
+// ---------- Halaqat ----------
+
+const halaqaToApp = (h) => h && ({ id: h.id, schoolId: h.school_id, name: h.name, program: h.program, parts: h.parts });
+
+export async function listHalaqat() {
+  const school = await currentSchool();
+  if (!school) return [];
+  const rows = check(await (await db()).from('halaqat').select('*').eq('school_id', school.id).order('created_at'));
+  return rows.map(halaqaToApp);
+}
+
+export async function getHalaqa(id) {
+  const rows = check(await (await db()).from('halaqat').select('*').eq('id', id).limit(1));
+  return halaqaToApp(rows[0]) || null;
+}
+
+export async function saveHalaqa(h) {
+  const parts = h.program === 'hifz' && h.parts?.length ? h.parts : ['main'];
+  const c = await db();
+  if (h.id) {
+    const rows = check(await c.from('halaqat').update({ name: h.name, program: h.program, parts }).eq('id', h.id).select());
+    return halaqaToApp(rows[0]);
+  }
+  const school = await currentSchool();
+  if (!school) throw new Error('No school');
+  const rows = check(await c.from('halaqat').insert({ school_id: school.id, name: h.name, program: h.program, parts }).select());
+  return halaqaToApp(rows[0]);
+}
+
+export async function deleteHalaqa(id) {
+  check(await (await db()).from('halaqat').delete().eq('id', id));
+}
+
+// ---------- Students ----------
+
+const studentToApp = (s) => s && ({ id: s.id, halaqaId: s.halaqa_id, name: s.name, parentLang: s.parent_lang, parentToken: s.parent_token });
+
+export async function listStudents(halaqaId) {
+  const rows = check(await (await db()).from('students').select('*').eq('halaqa_id', halaqaId));
+  return rows.map(studentToApp);
+}
+
+export async function getStudent(id) {
+  const rows = check(await (await db()).from('students').select('*').eq('id', id).limit(1));
+  return studentToApp(rows[0]) || null;
+}
+
+export async function saveStudent(s) {
+  const c = await db();
+  if (s.id) {
+    const rows = check(await c.from('students').update({ name: s.name, parent_lang: s.parentLang }).eq('id', s.id).select());
+    return studentToApp(rows[0]);
+  }
+  const rows = check(await c.from('students').insert({ halaqa_id: s.halaqaId, name: s.name, parent_lang: s.parentLang || 'en' }).select());
+  return studentToApp(rows[0]);
+}
+
+export async function deleteStudent(id) {
+  check(await (await db()).from('students').delete().eq('id', id));
+}
+
+// ---------- Sessions ----------
+
+const partToApp = (p) => ({
+  part: p.part, surah: p.surah, fromAyah: p.from_ayah, toAyah: p.to_ayah, lesson: p.lesson, page: p.page,
+  topic: p.topic, score: p.score == null ? null : Number(p.score), mistakesHifz: p.mistakes_hifz, mistakesTajweed: p.mistakes_tajweed,
+});
+
+function clean(obj) {
+  // Remove empty values so the app's "describe" functions skip them.
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v != null && v !== ''));
+}
+
+export function sessionToApp(s) {
+  const next = clean({ surah: s.next_surah, fromAyah: s.next_from, toAyah: s.next_to, lesson: s.next_lesson, page: s.next_page });
+  return {
+    id: s.id, studentId: s.student_id, halaqaId: s.halaqa_id, date: s.date, akhlaq: s.akhlaq,
+    notes: s.notes || '', source: s.source, createdAt: s.created_at,
+    parts: (s.session_parts || s.parts || []).map((p) => clean(partToApp(p))),
+    next: Object.keys(next).length ? next : null,
+  };
+}
+
+const SESSION_SELECT = '*, session_parts(*)';
+
+export async function listSessionsForStudent(studentId) {
+  const rows = check(await (await db()).from('sessions').select(SESSION_SELECT)
+    .eq('student_id', studentId).order('date', { ascending: false }).order('created_at', { ascending: false }));
+  return rows.map(sessionToApp);
+}
+
+export async function listSessionsForHalaqa(halaqaId) {
+  const rows = check(await (await db()).from('sessions').select(SESSION_SELECT).eq('halaqa_id', halaqaId));
+  return rows.map(sessionToApp);
+}
+
+export async function saveSession(s) {
+  const c = await db();
+  const user = await currentUser();
+  const n = s.next || {};
+  const rows = check(await c.from('sessions').insert({
+    student_id: s.studentId, halaqa_id: s.halaqaId, teacher_id: user?.id, date: s.date, akhlaq: s.akhlaq,
+    next_surah: n.surah ?? null, next_from: n.fromAyah ?? null, next_to: n.toAyah ?? null,
+    next_lesson: n.lesson ?? null, next_page: n.page ?? null, notes: s.notes || null, source: s.source,
+  }).select());
+  const id = rows[0].id;
+  if (s.parts?.length) {
+    const parts = s.parts.map((p) => ({
+      session_id: id, part: p.part, surah: p.surah ?? null, from_ayah: p.fromAyah ?? null, to_ayah: p.toAyah ?? null,
+      lesson: p.lesson ?? null, page: p.page ?? null, topic: p.topic ?? null,
+      score: p.score == null ? null : Math.max(0, Math.min(100, p.score)),
+      mistakes_hifz: p.mistakesHifz ?? null, mistakes_tajweed: p.mistakesTajweed ?? null,
+    }));
+    const res = await c.from('session_parts').insert(parts);
+    if (res.error) {
+      // Do not leave half a session behind.
+      await c.from('sessions').delete().eq('id', id);
+      throw new Error(res.error.message);
+    }
+  }
+  return { ...s, id };
+}
+
+export async function deleteSession(id) {
+  check(await (await db()).from('sessions').delete().eq('id', id));
+}
+
+// ---------- Parents (no account) ----------
+
+export async function getParentView(token) {
+  const data = check(await (await db()).rpc('parent_view', { token }));
+  if (!data) return null;
+  return {
+    student: { name: data.student.name, parentLang: data.student.parent_lang },
+    halaqa: { id: data.halaqa.id, name: data.halaqa.name, program: data.halaqa.program },
+    school: data.school?.name || '',
+    sessions: (data.sessions || []).map(sessionToApp),
+    awards: [],
+  };
+}

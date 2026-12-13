@@ -12,7 +12,7 @@
 --   attendance      present / absent / late (next version)
 --   badges          certificates like "Finished Juz Amma" (next version)
 
-create extension if not exists pgcrypto;
+create extension if not exists pgcrypto with schema extensions;
 
 -- MANY SCHOOLS ON ONE WEBSITE ("multi-tenant"):
 -- Every school (or masjid, or center) is separate. A teacher only sees the schools
@@ -24,7 +24,7 @@ create table schools (
   name text not null,
   default_lang text not null default 'en' check (default_lang in ('en', 'ar')),
   -- teachers join with this code / link: irtaqi/#/join/<invite_code>
-  invite_code text not null unique default encode(gen_random_bytes(6), 'hex'),
+  invite_code text not null unique default encode(extensions.gen_random_bytes(6), 'hex'),
   created_by uuid references auth.users (id),
   created_at timestamptz not null default now()
 );
@@ -67,7 +67,7 @@ create table students (
   name text not null,
   parent_lang text not null default 'en' check (parent_lang in ('en', 'ar')),
   -- 32 random hex characters: impossible to guess another child's link
-  parent_token text not null unique default encode(gen_random_bytes(16), 'hex'),
+  parent_token text not null unique default encode(extensions.gen_random_bytes(16), 'hex'),
   created_at timestamptz not null default now()
 );
 
@@ -250,3 +250,16 @@ create function parent_view(token text) returns json language sql stable securit
 $$;
 
 grant execute on function parent_view(text) to anon;
+
+-- In Supabase, new functions can be called by anyone by default. Close that,
+-- then open only what each role needs.
+revoke execute on function in_school(uuid, text[]) from public, anon;
+revoke execute on function teaches(uuid) from public, anon;
+revoke execute on function create_school(text, text, text) from public, anon;
+revoke execute on function join_school(text, text) from public, anon;
+revoke execute on function parent_view(text) from public;
+grant execute on function in_school(uuid, text[]) to authenticated;
+grant execute on function teaches(uuid) to authenticated;
+grant execute on function create_school(text, text, text) to authenticated;
+grant execute on function join_school(text, text) to authenticated;
+grant execute on function parent_view(text) to anon, authenticated;

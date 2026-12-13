@@ -19,7 +19,9 @@ import { SURAHS } from './surahs.js';
 import { parseTranscript } from './parser.js';
 import { voiceSupported, startListening } from './voice.js';
 import { leaderboard, sessionScore } from './stats.js';
-import { DEMO_MODE } from './config.js';
+import { isDemo, setDemo, SUPABASE_URL } from './config.js';
+
+const hasOnline = () => Boolean(SUPABASE_URL);
 
 const app = document.getElementById('app');
 
@@ -90,7 +92,7 @@ function topbar(title, backHref) {
       <h1><a href="#/">${esc(title)}</a></h1>
       <a class="icon-btn" href="#/settings" aria-label="${t('settings')}">⚙︎</a>
     </header>
-    ${DEMO_MODE ? `<div class="demo-banner">${t('demoBanner')}</div>` : ''}`;
+    ${isDemo() ? `<div class="demo-banner">${t('demoBanner')}</div>` : ''}`;
 }
 
 const MIC_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>';
@@ -113,6 +115,25 @@ async function render() {
   // Lesson 2 (Ghiras v125, v139): load the data first, then draw. Each page checks
   // that what it needs exists, and shows "Not found" instead of crashing.
   try {
+    // Parents never need an account.
+    if (parts[0] === 'p' && parts[1]) return await renderParent(parts[1]);
+
+    if (!isDemo()) {
+      const acc = store.account;
+      let user = null;
+      try { user = await acc.currentUser(); } catch (e) { toast(`${t('offline')} (${e.message})`, true); }
+      // Invite link: #/join/CODE. Remember the code until the teacher has an account.
+      if (parts[0] === 'join' && parts[1]) {
+        try { localStorage.setItem(PENDING_JOIN, parts[1]); } catch { /* ignore */ }
+        if (user) return await finishJoin();
+      }
+      if (!user) return renderAuth('login');
+      if (localStorage.getItem(PENDING_JOIN)) return await finishJoin();
+      const school = await acc.currentSchool();
+      if (!school) return renderOnboarding();
+      if (parts[0] === 'school') return await renderSchool(school);
+    }
+
     if (parts.length === 0) return await renderHome();
     if (parts[0] === 'settings') return await renderSettings();
     if (parts[0] === 'h' && parts[1] === 'new') return await renderHalaqaForm(null);
@@ -125,7 +146,6 @@ async function render() {
       return await renderHalaqa(halaqa);
     }
     if (parts[0] === 's' && parts[1]) return await renderStudent(parts[1]);
-    if (parts[0] === 'p' && parts[1]) return await renderParent(parts[1]);
     return renderNotFound();
   } catch (err) {
     console.error(err);
@@ -134,6 +154,165 @@ async function render() {
 }
 
 window.addEventListener('hashchange', render);
+
+const PENDING_JOIN = 'irtaqi.pendingJoin';
+
+async function finishJoin() {
+  const code = localStorage.getItem(PENDING_JOIN);
+  localStorage.removeItem(PENDING_JOIN);
+  try {
+    await store.account.joinSchool(code);
+    toast(t('joined'));
+  } catch (e) {
+    toast(`${t('inviteInvalid')} (${e.message})`, true);
+  }
+  location.hash = '#/';
+  if (location.hash === '#/') render();
+}
+
+// ---------- Login / sign up (online mode) ----------
+
+function renderAuth(mode) {
+  const signup = mode === 'signup';
+  app.innerHTML = `
+    <div class="welcome" style="justify-content:flex-start;padding-top:12vh">
+      <img class="logo" src="icons/icon.svg" alt="">
+      <h1>${t('appName')}</h1>
+      <p>${signup ? t('createAccount') : t('teacherLogin')}</p>
+      <form id="auth" class="card" style="width:100%;max-width:360px;text-align:start;color:var(--ink)">
+        ${signup ? `<label for="aname">${t('yourName')}</label><input type="text" id="aname" required autocomplete="name">` : ''}
+        <label for="aemail">${t('email')}</label>
+        <input type="email" id="aemail" required autocomplete="email" inputmode="email" style="width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;font:inherit">
+        <label for="apass">${t('password')}</label>
+        <input type="password" id="apass" required minlength="8" autocomplete="${signup ? 'new-password' : 'current-password'}" style="width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;font:inherit">
+        ${signup ? `<div class="muted small">${t('passwordHint')}</div>` : ''}
+        <div class="btn-row"><button class="btn block" id="go" type="submit">${signup ? t('createAccount') : t('login')}</button></div>
+        <div class="btn-row" style="justify-content:space-between">
+          <a href="#" id="switch">${signup ? t('haveAccount') : t('noAccount')}</a>
+          <a href="#" id="demo">${t('tryDemo')}</a>
+        </div>
+      </form>
+      <div class="choice" style="margin-top:14px;max-width:360px">
+        <button data-lang="${getLang() === 'ar' ? 'en' : 'ar'}" style="min-height:40px;font-size:16px">${getLang() === 'ar' ? 'English' : 'العربية'}</button>
+      </div>
+    </div>`;
+  $('[data-lang]').addEventListener('click', (e) => { setLang(e.target.dataset.lang); renderAuth(mode); });
+  $('#switch').addEventListener('click', (e) => { e.preventDefault(); renderAuth(signup ? 'login' : 'signup'); });
+  $('#demo').addEventListener('click', (e) => { e.preventDefault(); setDemo(true); location.hash = '#/'; render(); });
+  $('#auth').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('#go');
+    btn.disabled = true;
+    try {
+      const email = $('#aemail').value.trim();
+      const pass = $('#apass').value;
+      if (signup) {
+        const { needsConfirm } = await store.account.signUp(email, pass, $('#aname').value.trim());
+        if (needsConfirm) {
+          app.querySelector('#auth').innerHTML = `<p>${t('checkEmail')}</p><div class="btn-row"><button class="btn block" id="back">${t('login')}</button></div>`;
+          $('#back').addEventListener('click', () => renderAuth('login'));
+          return;
+        }
+      } else {
+        await store.account.signIn(email, pass);
+      }
+      render();
+    } catch (err) {
+      toast(err.message, true);
+      btn.disabled = false;
+    }
+  });
+}
+
+// ---------- First time: create a school or join one ----------
+
+function renderOnboarding() {
+  app.innerHTML = `
+    ${topbar(t('appName'))}
+    <main>
+      <h2>${t('welcomeTeacher')}</h2>
+      <form class="card" id="create">
+        <strong>${t('createSchool')}</strong>
+        <div class="muted small">${t('createSchoolHelp')}</div>
+        <label for="sname">${t('schoolName')}</label>
+        <input type="text" id="sname" required autocomplete="off">
+        <label for="slang">${t('language')}</label>
+        <select id="slang"><option value="en">English</option><option value="ar" ${getLang() === 'ar' ? 'selected' : ''}>العربية</option></select>
+        <div class="btn-row"><button class="btn" type="submit">${t('create')}</button></div>
+      </form>
+      <form class="card" id="join">
+        <strong>${t('joinSchool')}</strong>
+        <div class="muted small">${t('joinSchoolHelp')}</div>
+        <label for="code">${t('inviteCode')}</label>
+        <input type="text" id="code" required autocomplete="off" autocapitalize="none">
+        <div class="btn-row"><button class="btn secondary" type="submit">${t('join')}</button></div>
+      </form>
+      <div class="btn-row"><button class="btn danger" id="logout">${t('logout')}</button></div>
+    </main>`;
+  $('#create').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await store.account.createSchool($('#sname').value.trim(), $('#slang').value);
+    location.hash = '#/';
+    render();
+  });
+  $('#join').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    // The teacher may paste the whole link; keep only the code at the end.
+    const code = $('#code').value.trim().split('/').pop();
+    await store.account.joinSchool(code);
+    location.hash = '#/';
+    render();
+  });
+  $('#logout').addEventListener('click', async () => { await store.account.signOut(); render(); });
+}
+
+// ---------- School page: invite link + teachers ----------
+
+async function renderSchool(school) {
+  const teachers = await store.account.schoolTeachers(school.id);
+  const manager = school.role === 'owner' || school.role === 'admin';
+  const link = `${location.origin}${location.pathname}#/join/${school.inviteCode}`;
+  const schools = await store.account.mySchools();
+  app.innerHTML = `
+    ${topbar(school.name, '#/')}
+    <main>
+      ${manager ? `
+      <section class="card">
+        <strong>${t('inviteTeachers')}</strong>
+        <div class="muted small">${t('inviteHelp')}</div>
+        <div class="row" style="margin-top:8px">
+          <input type="text" readonly value="${esc(link)}" class="grow" id="link">
+          <button class="btn secondary" id="copy">${t('copyLink')}</button>
+        </div>
+      </section>` : ''}
+      <section class="card">
+        <strong>${t('teachers')}</strong>
+        ${teachers.map((x) => `<div class="row session"><span class="grow">${esc(x.name)}</span><span class="pill">${t(`role_${x.role}`)}</span></div>`).join('')}
+      </section>
+      ${schools.length > 1 ? `
+      <section class="card">
+        <strong>${t('switchSchool')}</strong>
+        ${schools.map((x) => `<button class="btn ${x.id === school.id ? '' : 'secondary'} block" style="margin-top:8px" data-school="${x.id}">${esc(x.name)}</button>`).join('')}
+      </section>` : ''}
+      <section class="card">
+        <strong>${t('newSchool')}</strong>
+        <div class="row" style="margin-top:8px">
+          <input type="text" id="newname" class="grow" placeholder="${t('schoolName')}" autocomplete="off">
+          <button class="btn secondary" id="newschool">+</button>
+        </div>
+      </section>
+    </main>`;
+  $('#copy')?.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(link); toast(t('copied')); } catch { $('#link').select(); }
+  });
+  $$('[data-school]').forEach((b) => b.addEventListener('click', () => { store.account.chooseSchool(b.dataset.school); location.hash = '#/'; }));
+  $('#newschool').addEventListener('click', async () => {
+    const name = $('#newname').value.trim();
+    if (!name) return;
+    await store.account.createSchool(name, getLang());
+    location.hash = '#/';
+  });
+}
 
 function renderNotFound() {
   app.innerHTML = `${topbar(t('appName'), '#/')}<main><p class="empty-state">${t('notFound')}</p></main>`;
@@ -169,14 +348,18 @@ async function renderHome() {
         </div>
       </a>`;
   }));
+  const school = isDemo() ? null : await store.account.currentSchool();
   app.innerHTML = `
     ${topbar(t('appName'))}
     <main>
+      ${school ? `<a class="card row" href="#/school" style="text-decoration:none;color:inherit">
+        <span class="grow"><span class="muted small">${t('school')}</span><br><strong>${esc(school.name)}</strong></span>
+        <span class="pill">${t(`role_${school.role}`)}</span></a>` : ''}
       <h2>${t('halaqat')}</h2>
       ${cards.join('') || `<div class="empty-state">${t('noHalaqat')}</div>`}
       <div class="btn-row">
-        <a class="btn" href="#/h/new">+ ${t('newHalaqa')}</a>
-        ${halaqat.length === 0 && DEMO_MODE ? `<button class="btn secondary" id="sample">${t('loadSample')}</button>` : ''}
+        ${!school || school.role !== 'teacher' ? `<a class="btn" href="#/h/new">+ ${t('newHalaqa')}</a>` : ''}
+        ${halaqat.length === 0 && isDemo() ? `<button class="btn secondary" id="sample">${t('loadSample')}</button>` : ''}
       </div>
     </main>`;
   $('#sample')?.addEventListener('click', async () => { await store.loadSample(); render(); });
@@ -188,6 +371,18 @@ async function renderHalaqaForm(halaqa) {
   const h = halaqa || { name: '', program: 'hifz', parts: ['new', 'near', 'far'] };
   const partBox = (part) => `
     <label class="check"><input type="checkbox" name="part" value="${part}" ${h.parts.includes(part) ? 'checked' : ''}> ${partLabel(part)}</label>`;
+
+  // Online: the school's owner/admin picks which teachers work in this halaqa.
+  let teacherBoxes = '';
+  if (!isDemo()) {
+    const school = await store.account.currentSchool();
+    if (school.role === 'teacher') { toast(t('onlyManagers'), true); location.hash = halaqa ? `#/h/${halaqa.id}` : '#/'; return; }
+    const teachers = await store.account.schoolTeachers(school.id);
+    const me = (await store.account.currentUser())?.id;
+    const linked = halaqa ? await store.account.halaqaTeacherIds(halaqa.id) : [me];
+    teacherBoxes = `<label>${t('teachers')}</label>` + teachers.map((x) =>
+      `<label class="check"><input type="checkbox" name="teacher" value="${x.id}" ${linked.includes(x.id) ? 'checked' : ''}> ${esc(x.name)}</label>`).join('');
+  }
   app.innerHTML = `
     ${topbar(halaqa ? h.name : t('newHalaqa'), halaqa ? `#/h/${h.id}` : '#/')}
     <main>
@@ -203,6 +398,7 @@ async function renderHalaqaForm(halaqa) {
           <div class="muted small">${t('partsHelp')}</div>
           ${partBox('new')}${partBox('near')}${partBox('far')}
         </div>
+        ${teacherBoxes}
         <div class="btn-row">
           <button class="btn" type="submit">${halaqa ? t('save') : t('create')}</button>
           ${halaqa ? `<button class="btn danger" type="button" id="del">${t('delete')}</button>` : ''}
@@ -221,6 +417,7 @@ async function renderHalaqaForm(halaqa) {
     let parts = $$('input[name="part"]:checked').map((c) => c.value);
     if (!parts.length) parts = ['new'];
     const saved = await store.saveHalaqa({ ...(halaqa || {}), name, program: $('#program').value, parts });
+    if (!isDemo()) await store.account.setHalaqaTeachers(saved.id, $$('input[name="teacher"]:checked').map((c) => c.value));
     location.hash = `#/h/${saved.id}`;
   });
   $('#del')?.addEventListener('click', async () => {
@@ -563,7 +760,7 @@ async function renderStudent(id) {
           </select>
           <button class="btn secondary grow" id="copy">${t('copyLink')}</button>
         </div>
-        ${DEMO_MODE ? `<div class="muted small" style="margin-top:6px">${t('parentLinkDemo')}</div>` : ''}
+        ${isDemo() ? `<div class="muted small" style="margin-top:6px">${t('parentLinkDemo')}</div>` : ''}
       </section>
       <section class="card">
         <strong>${t('history')}</strong>
@@ -620,35 +817,28 @@ function progressSummary(sessions, program) {
 }
 
 async function renderParent(token) {
-  const student = await store.getStudentByToken(token);
-  if (!student) return renderNotFound();
-  const h = await store.getHalaqa(student.halaqaId);
-  if (!h) return renderNotFound();
-  const sessions = await store.listSessionsForStudent(student.id);
-  const latest = sessions[0];
+  const view = await store.getParentView(token);
+  if (!view) return renderNotFound();
+  const { student, halaqa: h, sessions } = view;
   const homework = sessions.find((s) => s.next)?.next;
-
-  const all = await store.listSessionsForHalaqa(h.id);
-  const board = leaderboard(await store.listStudents(h.id), all, 'week', todayISO());
-  const won = [
-    ['bestOverall', board.overall], ['bestRecitation', board.recitation],
-    ['bestAkhlaq', board.akhlaq], ['mostImproved', board.improved],
-  ].filter(([, row]) => row && row.student.id === student.id).map(([k]) => t(k));
+  const won = (view.awards || []).map((k) => t(k));
 
   app.innerHTML = `
-    <header class="topbar"><img class="brand" src="icons/icon.svg" alt=""><h1>${t('appName')}</h1></header>
+    <header class="topbar"><img class="brand" src="icons/icon.svg" alt=""><h1>${t('appName')}</h1>
+      <button class="icon-btn" id="lang">${getLang() === 'ar' ? 'EN' : 'ع'}</button></header>
     <main>
       <h2>${t('progressOf')} ${esc(student.name)}</h2>
-      <div class="muted" style="margin-bottom:12px">${esc(h.name)} · ${t(`prog_${h.program}`)}</div>
+      <div class="muted" style="margin-bottom:12px">${view.school ? `${esc(view.school)} · ` : ''}${esc(h.name)} · ${t(`prog_${h.program}`)}</div>
       ${won.length ? `<section class="card"><strong>🏆 ${t('awards')}</strong><div>${won.map((w) => `<span class="pill" style="margin:6px 4px 0 0">${w}</span>`).join('')}</div></section>` : ''}
       ${sessions.length ? progressSummary(sessions, h.program) : ''}
       ${homework ? `<section class="card"><strong>${t('homework')}</strong><div style="margin-top:4px">${describePart(homework, h.program)}</div></section>` : ''}
       <section class="card">
         <strong>${t('history')}</strong>
-        ${latest ? historyList(sessions, h.program, { canDelete: false }) : `<div class="muted">${t('never')}</div>`}
+        ${sessions.length ? historyList(sessions, h.program, { canDelete: false }) : `<div class="muted">${t('never')}</div>`}
       </section>
       <p class="muted small" style="text-align:center">${t('readOnly')}</p>
     </main>`;
+  $('#lang').addEventListener('click', () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); render(); });
 }
 
 // ---------- Settings ----------
@@ -665,7 +855,19 @@ async function renderSettings() {
           <button class="btn ${lang === 'ar' ? '' : 'secondary'}" data-lang="ar">العربية</button>
         </div>
       </section>
-      ${DEMO_MODE ? `
+      ${!isDemo() ? `
+      <section class="card">
+        <div class="btn-row" style="margin-top:0">
+          <a class="btn secondary" href="#/school">${t('school')}</a>
+          <button class="btn danger" id="logout">${t('logout')}</button>
+        </div>
+      </section>` : ''}
+      ${isDemo() && hasOnline() ? `
+      <section class="card">
+        <div class="muted small">${t('demoBanner')}</div>
+        <div class="btn-row"><button class="btn" id="leaveDemo">${t('leaveDemo')}</button></div>
+      </section>` : ''}
+      ${isDemo() ? `
       <section class="card">
         <div class="btn-row" style="margin-top:0">
           <button class="btn secondary" id="export">${t('exportData')}</button>
@@ -678,6 +880,8 @@ async function renderSettings() {
     </main>`;
 
   $$('[data-lang]').forEach((b) => b.addEventListener('click', () => { setLang(b.dataset.lang); render(); }));
+  $('#logout')?.addEventListener('click', async () => { await store.account.signOut(); location.hash = '#/'; render(); });
+  $('#leaveDemo')?.addEventListener('click', () => { setDemo(false); location.hash = '#/'; render(); });
   $('#export')?.addEventListener('click', async () => {
     const blob = new Blob([await store.exportAll()], { type: 'application/json' });
     const a = document.createElement('a');
