@@ -86,6 +86,7 @@ function topbar(title, backHref) {
   return `
     <header class="topbar">
       ${backHref ? `<a class="icon-btn" href="${backHref}" aria-label="${t('back')}">${getLang() === 'ar' ? '→' : '←'}</a>` : ''}
+      <a href="#/" class="brand-link" aria-label="${t('appName')}"><img class="brand" src="icons/icon.svg" alt=""></a>
       <h1><a href="#/">${esc(title)}</a></h1>
       <a class="icon-btn" href="#/settings" aria-label="${t('settings')}">⚙︎</a>
     </header>
@@ -635,7 +636,7 @@ async function renderParent(token) {
   ].filter(([, row]) => row && row.student.id === student.id).map(([k]) => t(k));
 
   app.innerHTML = `
-    <header class="topbar"><h1>${t('appName')}</h1></header>
+    <header class="topbar"><img class="brand" src="icons/icon.svg" alt=""><h1>${t('appName')}</h1></header>
     <main>
       <h2>${t('progressOf')} ${esc(student.name)}</h2>
       <div class="muted" style="margin-bottom:12px">${esc(h.name)} · ${t(`prog_${h.program}`)}</div>

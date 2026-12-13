@@ -45,6 +45,8 @@ body {
   background: var(--green);
   color: #fff;
 }
+.brand { width: 32px; height: 32px; border-radius: 8px; display: block; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25); }
+.brand-link { display: inline-flex; }
 .topbar h1 { flex: 1; margin: 0; font-size: 20px; font-weight: 700; }
 .topbar h1 a { color: inherit; text-decoration: none; }
 .topbar .icon-btn { color: #fff; border-color: rgba(255, 255, 255, 0.35); }
@@ -207,7 +209,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 
 /* ---- Welcome ---- */
 .welcome { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; background: var(--green); color: #fff; }
-.welcome .logo { width: 88px; height: 88px; margin-bottom: 8px; }
+.welcome .logo { width: 112px; height: 112px; margin-bottom: 14px; border-radius: 26px; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.3), 0 10px 30px rgba(0, 0, 0, 0.25); }
 .welcome h1 { margin: 0; font-size: 34px; }
 .welcome p { margin: 6px 0 28px; opacity: 0.85; }
 .welcome .choice { display: grid; gap: 12px; width: 100%; max-width: 320px; }
