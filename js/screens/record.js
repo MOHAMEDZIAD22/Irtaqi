@@ -44,11 +44,11 @@ export function partFields(program, scope, { main = false } = {}) {
     ${main ? `
     <div class="grid2">${numField('fromAyah', t('fromAyah'), scope)}${numField('toAyah', t('toAyah'), scope)}</div>
     <div class="${program === 'hifz' ? 'grid3' : 'grid2'}">${mistakes}${numField('score', t('score'), scope)}</div>
-    <div class="muted small score-hint" data-hint="${scope}" hidden>${t('scoreFromMistakes')}</div>` : `
+    <div class="muted small score-hint" data-hint="${scope}">${t('scoreFromMistakes')}</div>` : `
     <div class="grid3">${numField('fromAyah', t('fromAyah'), scope)}${numField('toAyah', t('toAyah'), scope)}${numField('score', t('score'), scope)}</div>
     <details class="mini-fold"><summary>${t('mistakesOptional')}</summary>
       <div class="grid2">${mistakes}</div>
-      <div class="muted small score-hint" data-hint="${scope}" hidden>${t('scoreFromMistakes')}</div>
+      <div class="muted small score-hint" data-hint="${scope}">${t('scoreFromMistakes')}</div>
     </details>`}`;
 }
 
@@ -100,8 +100,8 @@ export async function renderRecord(h, preselectId) {
             ${h.parts.length > 1 || h.program === 'hifz' ? `<div class="part-title">${partLabel(p)}</div>` : ''}
             ${partFields(h.program, `part:${p}`, { main: true })}
           </div>` : `
-          <details class="part-box part-fold">
-            <summary class="part-title">+ ${partLabel(p)}</summary>
+          <details class="part-box part-fold" data-part="${p}">
+            <summary class="part-title">${partLabel(p)} <span class="fold-preview muted small" data-preview="part:${p}"></span></summary>
             ${partFields(h.program, `part:${p}`)}
           </details>`)).join('')}
 
@@ -109,12 +109,12 @@ export async function renderRecord(h, preselectId) {
         <div class="muted small" style="margin-top:-6px">${t('akhlaqDefault')}</div>
 
         <details class="part-box part-fold">
-          <summary class="part-title">+ ${t('nextTime')}</summary>
+          <summary class="part-title">${t('nextTime')}</summary>
           ${nextFields(h.program)}
         </details>
 
         <details class="part-box part-fold">
-          <summary class="part-title">+ ${t('moreOptions')}</summary>
+          <summary class="part-title">${t('moreOptions')}</summary>
           <label for="date">${t('date')}</label><input type="date" id="date" value="${todayISO()}">
           <label class="check"><input type="checkbox" id="isTest"> ${t('thisIsTest')}</label>
           <input type="text" id="testTitle" placeholder="${t('testTitlePh')}" autocomplete="off" hidden>
@@ -168,16 +168,13 @@ export async function renderRecord(h, preselectId) {
     if (score.value !== '' && !score.dataset.auto) return; // the teacher's own number wins
     const mh = readNumber(field(scope, 'mistakesHifz')?.value ?? '');
     const mt = readNumber(field(scope, 'mistakesTajweed')?.value ?? '');
-    const hint = $(`[data-hint="${scope}"]`);
     if (mh == null && mt == null) {
       if (score.dataset.auto) { score.value = ''; delete score.dataset.auto; score.classList.remove('auto'); }
-      if (hint) hint.hidden = true;
       return;
     }
     score.value = String(Math.max(0, 100 - PENALTY_HIFZ * (mh || 0) - PENALTY_TAJWEED * (mt || 0)));
     score.dataset.auto = '1';
     score.classList.add('auto');
-    if (hint) hint.hidden = false;
   }
   $('#form').addEventListener('input', (e) => {
     const { scope, key } = e.target.dataset || {};
@@ -185,8 +182,6 @@ export async function renderRecord(h, preselectId) {
     if (key === 'score') {
       delete e.target.dataset.auto;
       e.target.classList.remove('auto');
-      const hint = $(`[data-hint="${scope}"]`);
-      if (hint) hint.hidden = true;
     } else if (key === 'mistakesHifz' || key === 'mistakesTajweed') {
       autoScore(scope);
     }
@@ -207,7 +202,7 @@ export async function renderRecord(h, preselectId) {
     const len = r.fromAyah != null && r.fromAyah <= r.toAyah ? r.toAyah - r.fromAyah + 1 : 5;
     for (const [key, value] of [['surah', r.surah], ['fromAyah', r.toAyah + 1], ['toAyah', Math.min(count, r.toAyah + len)]]) {
       const el = field('next', key);
-      if (el && el.value === '') { el.value = String(value); suggested.push({ el, value }); }
+      if (el && el.value === '') { el.value = String(value); suggested.push({ el, value }); reveal(el); }
     }
   }
   $('#form').addEventListener('change', (e) => {
@@ -223,6 +218,7 @@ export async function renderRecord(h, preselectId) {
     prefilled = [];
     $('#prefillHint').hidden = true;
     closeEmptyFolds();
+    updatePreviews();
   }
   // Fold back the sections that have nothing in them (the "more options" one stays as the teacher left it).
   function closeEmptyFolds() {
@@ -232,12 +228,22 @@ export async function renderRecord(h, preselectId) {
       if (!filled) d.open = false;
     });
   }
+  // Review parts filled from last time stay folded (with a preview in the title): the teacher
+  // opens them only if the student actually reviewed today. The main part and the homework open.
   function putIfEmpty(scope, key, value) {
     const el = $(`[data-scope="${scope}"][data-key="${key}"]`);
     if (!el || value == null || el.value !== '') return;
     el.value = String(value);
     prefilled.push({ el, value });
-    reveal(el);
+    if (scope === `part:${h.parts[0]}` || scope === 'next') reveal(el);
+    updatePreviews();
+  }
+  function updatePreviews() {
+    $$('[data-preview]').forEach((span) => {
+      const r = readScope(span.dataset.preview);
+      span.textContent = r.surah ? `· ${surahName(r.surah)}${r.fromAyah != null ? ` ${r.fromAyah}` : ''}${r.toAyah != null ? `–${r.toAyah}` : ''}`
+        : (r.lesson != null ? `· ${t('lesson')} ${r.lesson}` : '');
+    });
   }
   // A folded section opens by itself when one of its fields gets a value (or an error),
   // so nothing filled in is ever hidden.
@@ -407,9 +413,19 @@ export async function renderRecord(h, preselectId) {
     saving = true;
     $('#save').disabled = true;
     try {
-      const parts = h.parts
-        .map((p) => ({ part: p, ...readScope(`part:${p}`) }))
-        .filter((p) => Object.keys(p).length > 1);
+      // A part is saved only when the teacher gave a grade or counted mistakes in it.
+      // What the app filled in from last time (surah, ayahs) alone is NOT a recitation:
+      // otherwise a review that did not happen would be saved as done.
+      const graded = (r) => r.score != null || r.mistakesHifz != null || r.mistakesTajweed != null;
+      const parts = [];
+      for (const p of h.parts) {
+        const scope = `part:${p}`;
+        const r = readScope(scope);
+        if (graded(r)) { parts.push({ part: p, ...r }); continue; }
+        // The teacher typed something here (not just the app's guess) but no grade: ask for it.
+        const typed = $$(`[data-scope="${scope}"]`).some((el) => el.value !== '' && !prefilled.some((x) => x.el === el && el.value === String(x.value)));
+        if (typed) { showProblem({ scope, key: 'score', error: 'errNeedScore' }); return; }
+      }
       const next = readScope('next');
       const akhlaq = readScope('session').akhlaq ?? null;
       // Only akhlaq (it starts at 10) is not a recitation: nothing to save yet.
@@ -450,7 +466,6 @@ export async function renderRecord(h, preselectId) {
       $('#notes').value = '';
       $$('#form details').forEach((d) => { d.open = false; });
       $$('[data-scope]').forEach((el) => { delete el.dataset.auto; el.classList.remove('auto'); });
-      $$('.score-hint').forEach((x) => { x.hidden = true; });
       suggested = [];
       akhlaqEl.value = String(AKHLAQ_DEFAULT);
       // Go straight to the next student who has not recited today.

@@ -446,3 +446,8 @@ details.add-fold .fold-body { padding-top: 0; }
 /* A grade filled in from the mistakes */
 input.auto { color: var(--gold); font-weight: 700; }
 .score-hint { margin: -4px 0 6px; }
+/* Folded sections: "+" when closed, "−" when open */
+details.part-fold > summary::before { content: '+ '; }
+details.part-fold[open] > summary::before { content: '− '; }
+.fold-preview { font-weight: 400; }
+details.part-fold[open] .fold-preview { display: none; }
