@@ -35,15 +35,24 @@ export function leaderboard(students, sessions, period, today) {
   });
 
   const eligible = rows.filter((r) => r.count >= minSessions);
-  const top = (list, key) => list.filter((r) => r[key] != null).sort((a, b) => b[key] - a[key])[0] || null;
+  // Improvement only counts if the student actually got better.
+  const improvedRows = rows.filter((r) => r.improvement != null && r.improvement > 0);
 
-  return {
-    recitation: top(eligible, 'recitation'),
-    akhlaq: top(eligible, 'akhlaq'),
-    overall: top(eligible, 'overall'),
-    // Improvement only counts if the student actually got better.
-    improved: top(rows.filter((r) => r.improvement != null && r.improvement > 0), 'improvement'),
-  };
+  // Spread the awards: one award per student, so more children have something to aim for.
+  // Awards are given in this order; a student who already won is skipped, unless nobody
+  // else qualifies. Ties go to the smaller id, so the parent page (database) agrees.
+  // The same rule lives in supabase/migration_011_spread_awards.sql: change both together.
+  const byIdThen = (key) => (a, b) => (b[key] - a[key]) || (a.student.id < b.student.id ? -1 : a.student.id > b.student.id ? 1 : 0);
+  const taken = new Set();
+  const out = {};
+  for (const [key, list] of [['overall', eligible], ['recitation', eligible], ['akhlaq', eligible], ['improved', improvedRows]]) {
+    const field = key === 'improved' ? 'improvement' : key;
+    const ranked = list.filter((r) => r[field] != null).sort(byIdThen(field));
+    const pick = ranked.find((r) => !taken.has(r.student.id)) || ranked[0] || null;
+    if (pick) taken.add(pick.student.id);
+    out[key] = pick;
+  }
+  return out;
 }
 
 // Stars motivate the young ones. Per session: 90%+ = 3 stars, 80%+ = 2, 70%+ = 1,

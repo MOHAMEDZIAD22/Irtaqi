@@ -33,6 +33,21 @@ const dn = (x) => (x && getLang() === 'ar' && x.nameAr ? x.nameAr : x?.name || '
 // ---------- Small UI helpers ----------
 
 let toastTimer;
+// Show errors in plain words. Network problems get one friendly line; the technical
+// text goes to the console only (teachers should never see "Failed to fetch ...").
+function isNetworkError(e) {
+  const m = String(e?.message || e || '').toLowerCase();
+  return /failed to fetch|networkerror|network error|load failed|dynamically imported|importing a module|fetch failed|err_internet|timeout/.test(m);
+}
+function friendlyError(e, prefixKey) {
+  console.error(e);
+  const m = String(e?.message || e || '');
+  if (m.startsWith('err') && t(m) !== m) return t(m);
+  if (isNetworkError(e)) return t('offline');
+  const base = prefixKey ? t(prefixKey) : t('errGeneric');
+  return m ? `${base} (${m})` : base;
+}
+
 function toast(message, isError = false) {
   const el = document.getElementById('toast');
   el.textContent = message;
@@ -42,7 +57,7 @@ function toast(message, isError = false) {
 }
 
 // Lesson 3 (Ghiras v132-133): every unexpected error is shown, never silent.
-window.addEventListener('error', (e) => toast(`Error: ${e.message}`, true));
+window.addEventListener('error', (e) => toast(friendlyError(e.error || e), true));
 window.addEventListener('unhandledrejection', (e) => toast(`Error: ${e.reason?.message || e.reason}`, true));
 
 const $ = (sel) => app.querySelector(sel);
@@ -54,9 +69,21 @@ function surahName(num) {
   return getLang() === 'ar' ? s[2] : s[1];
 }
 
+// Same date style on every phone: iPhone writes Arabic dates with ١٢٣ and Chrome with 123,
+// so the app picks 123 for screens (certificates keep their own Arabic digits).
+function uiLocale(lang = getLang()) {
+  return lang === 'ar' ? 'ar-u-nu-latn' : 'en-US';
+}
+
+// "13 Dec" / "13 ديسمبر" for tables where the weekday is already shown.
+function shortDate(iso) {
+  const [y, m, d] = String(iso).split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric' });
+}
+
 function formatDate(iso) {
   const [y, m, d] = iso.split('-').map(Number);
-  const locale = getLang() === 'ar' ? 'ar' : 'en-US';
+  const locale = uiLocale();
   return new Date(y, m - 1, d).toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
@@ -261,7 +288,7 @@ async function render() {
     if (!isDemo()) {
       const acc = store.account;
       let user = null;
-      try { user = await acc.currentUser(); } catch (e) { toast(`${t('offline')} (${e.message})`, true); }
+      try { user = await acc.currentUser(); } catch (e) { console.error(e); toast(t('offline'), true); }
       // Invite link: #/join/CODE. Remember the code until the teacher has an account.
       if (parts[0] === 'join' && parts[1]) {
         try { localStorage.setItem(PENDING_JOIN, parts[1]); } catch { /* ignore */ }
@@ -298,7 +325,7 @@ async function render() {
     return renderNotFound();
   } catch (err) {
     console.error(err);
-    toast(err.message, true);
+    toast(friendlyError(err), true);
   }
 }
 
@@ -323,7 +350,7 @@ async function finishJoin() {
     await store.account.joinSchool(code);
     toast(t('joined'));
   } catch (e) {
-    toast(`${t('inviteInvalid')} (${e.message})`, true);
+    toast(isNetworkError(e) ? t('offline') : t('inviteInvalid'), true);
   }
   location.hash = '#/';
   if (location.hash === '#/') render();
@@ -367,7 +394,7 @@ function renderAuth(mode) {
   $('#switch').addEventListener('click', (e) => { e.preventDefault(); renderAuth(signup ? 'login' : 'signup'); });
   $('#google').addEventListener('click', async () => {
     try { await store.account.signInWithGoogle(); } // the page leaves for Google here
-    catch (err) { toast(err.message.startsWith('err') ? t(err.message) : err.message, true); }
+    catch (err) { toast(friendlyError(err), true); }
   });
   $('#forgot')?.addEventListener('click', async (e) => {
     e.preventDefault();
@@ -377,7 +404,7 @@ function renderAuth(mode) {
       await store.account.sendPasswordReset(email);
       toast(t('resetSent'));
     } catch (err) {
-      toast(err.message.startsWith('err') ? t(err.message) : err.message, true);
+      toast(friendlyError(err), true);
     }
   });
   $('#demo').addEventListener('click', (e) => { e.preventDefault(); setDemo(true); location.hash = '#/'; render(); });
@@ -401,7 +428,7 @@ function renderAuth(mode) {
       render();
     } catch (err) {
       // Known login problems have a clear message in the teacher's language.
-      toast(err.message.startsWith('err') ? t(err.message) : err.message, true);
+      toast(friendlyError(err), true);
       btn.disabled = false;
     }
   });
@@ -433,7 +460,7 @@ function renderNewPassword() {
       location.hash = '#/';
       render();
     } catch (err) {
-      toast(err.message.startsWith('err') ? t(err.message) : err.message, true);
+      toast(friendlyError(err), true);
       $('#go').disabled = false;
     }
   });
@@ -506,7 +533,7 @@ function wireBackup(schoolName) {
       });
       toast(t('backupDone').replace('{n}', n.recitations));
     } catch (e) {
-      toast(`${t('backupFailed')} (${e.message})`, true);
+      toast(isNetworkError(e) ? t('offline') : friendlyError(e, 'backupFailed'), true);
     } finally {
       btn.disabled = false;
       btn.textContent = `⬇︎ ${t('backupButton')}`;
@@ -650,10 +677,15 @@ async function renderHalaqaForm(halaqa) {
     ${topbar(halaqa ? h.name : t('newHalaqa'), halaqa ? `#/h/${h.id}` : '#/')}
     <main>
       <form class="card" id="form">
-        <label for="name">${t('name')}</label>
-        <input type="text" id="name" required value="${esc(h.name)}" autocomplete="off">
-        <label for="nameAr">${t('nameArabic')}</label>
-        <input type="text" id="nameAr" dir="rtl" value="${esc(h.nameAr || '')}" autocomplete="off">
+        ${(() => {
+          // Show the field for the app's language first. At least one name is needed.
+          const en = `<label for="name">${t('nameEnglish')}</label>
+        <input type="text" id="name" dir="ltr" value="${esc(h.name === h.nameAr ? '' : h.name)}" autocomplete="off">`;
+          const ar = `<label for="nameAr">${t('nameArabic')}</label>
+        <input type="text" id="nameAr" dir="rtl" value="${esc(h.nameAr || '')}" autocomplete="off">`;
+          return getLang() === 'ar' ? ar + en : en + ar;
+        })()}
+        <div class="muted small">${t('oneNameEnough')}</div>
         <label for="program">${t('program')}</label>
         <select id="program">
           ${['hifz', 'tajweed', 'qaida'].map((p) => `<option value="${p}" ${h.program === p ? 'selected' : ''}>${t(`prog_${p}`)}</option>`).join('')}
@@ -685,11 +717,13 @@ async function renderHalaqaForm(halaqa) {
 
   $('#form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const name = $('#name').value.trim();
-    if (!name) return;
+    const nameAr = $('#nameAr').value.trim();
+    // An Arabic-only halaqa is fine: the Arabic name is used for the English one too.
+    const name = $('#name').value.trim() || nameAr;
+    if (!name) return toast(t('needName'), true);
     let parts = $$('input[name="part"]:checked').map((c) => c.value);
     if (!parts.length) parts = ['new'];
-    const saved = await store.saveHalaqa({ ...(halaqa || {}), name, nameAr: $('#nameAr').value.trim(), program: $('#program').value, parts, qaidaLessons: Math.max(1, Math.min(60, readNumber($('#qlessons').value) || 17)) });
+    const saved = await store.saveHalaqa({ ...(halaqa || {}), name, nameAr, program: $('#program').value, parts, qaidaLessons: Math.max(1, Math.min(60, readNumber($('#qlessons').value) || 17)) });
     if (!isDemo()) await store.account.setHalaqaTeachers(saved.id, $$('input[name="teacher"]:checked').map((c) => c.value));
     location.hash = `#/h/${saved.id}`;
   });
@@ -844,6 +878,7 @@ async function renderRecord(h, preselectId) {
           </div>
           <div><label for="date">${t('date')}</label><input type="date" id="date" value="${todayISO()}"></div>
         </div>
+        <div class="muted small prefill-hint" id="prefillHint" hidden>↺ ${t('prefilledHint')}</div>
 
         ${h.parts.map((p) => `
           <div class="part-box">
@@ -868,6 +903,64 @@ async function renderRecord(h, preselectId) {
     </main>`;
 
   let lastSource = 'text';
+
+  // ----- Fill in where the student stopped last time -----
+  // The teacher then only types the grade. Nothing is filled if the field already has a value,
+  // and grades are never guessed.
+  let prefilled = [];
+  function clearPrefill() {
+    for (const { el, value } of prefilled) if (el.value === String(value)) el.value = '';
+    prefilled = [];
+    $('#prefillHint').hidden = true;
+  }
+  function putIfEmpty(scope, key, value) {
+    const el = $(`[data-scope="${scope}"][data-key="${key}"]`);
+    if (!el || value == null || el.value !== '') return;
+    el.value = String(value);
+    prefilled.push({ el, value });
+  }
+  // createdAt is a number in the demo and a date-time on the server.
+  const stamp = (x) => Number(x.createdAt) || Date.parse(x.createdAt) || 0;
+  async function prefillFor(studentId) {
+    clearPrefill();
+    if (!studentId) return;
+    let list = [];
+    try { list = await store.listSessionsForStudent(studentId); } catch { return; }
+    if ($('#student')?.value !== studentId) return; // the teacher picked someone else meanwhile
+    const lessons = list.filter((x) => x.kind !== 'test')
+      .sort((a, b) => (a.date === b.date ? stamp(b) - stamp(a) : (a.date < b.date ? 1 : -1)));
+    if (!lessons.length) return;
+    const latest = lessons[0];
+    h.parts.forEach((p, i) => {
+      const scope = `part:${p}`;
+      // The first part (new memorization / main lesson) follows the homework the teacher set last time.
+      if (i === 0 && latest.next && (latest.next.surah || latest.next.lesson)) {
+        for (const k of ['surah', 'fromAyah', 'toAyah', 'lesson', 'page']) putIfEmpty(scope, k, latest.next[k]);
+        return;
+      }
+      // Otherwise continue right after where this part stopped last time.
+      const last = lessons.map((x) => (x.parts || []).find((q) => q.part === p)).find(Boolean);
+      if (!last) return;
+      if (h.program === 'qaida') {
+        putIfEmpty(scope, 'lesson', last.lesson);
+        if (last.page != null) putIfEmpty(scope, 'page', last.page + 1);
+        return;
+      }
+      if (!last.surah) return;
+      const count = SURAHS[last.surah - 1]?.[3];
+      if (last.toAyah != null && count && last.toAyah < count) {
+        putIfEmpty(scope, 'surah', last.surah);
+        putIfEmpty(scope, 'fromAyah', last.toAyah + 1);
+      } else if (p !== 'new') {
+        // Review: the same surah again is a sensible start; the teacher can change it.
+        putIfEmpty(scope, 'surah', last.surah);
+      }
+    });
+    if (prefilled.length) $('#prefillHint').hidden = false;
+  }
+  $('#student').addEventListener('change', () => prefillFor($('#student').value));
+  if (preselectId) prefillFor(preselectId);
+
   $('#isTest').addEventListener('change', (e) => { $('#testTitle').hidden = !e.target.checked; });
 
   // ----- Voice -----
@@ -911,7 +1004,7 @@ async function renderRecord(h, preselectId) {
   }
 
   function fillForm(parsed) {
-    if (parsed.studentId) $('#student').value = parsed.studentId;
+    if (parsed.studentId && parsed.studentId !== $('#student').value) { clearPrefill(); $('#student').value = parsed.studentId; }
     if (parsed.akhlaq != null) setField('session', 'akhlaq', parsed.akhlaq);
     for (const [part, data] of Object.entries(parsed.parts)) {
       for (const [k, v] of Object.entries(data)) setField(`part:${part}`, k, v);
@@ -959,7 +1052,7 @@ async function renderRecord(h, preselectId) {
         kind: $('#isTest').checked ? 'test' : 'lesson',
         testTitle: $('#isTest').checked ? ($('#testTitle').value.trim() || t('weeklyTest')) : '',
       });
-      const name = students.find((s) => s.id === studentId)?.name || '';
+      const name = dn(students.find((s) => s.id === studentId) || { name: '' });
       toast(`${saved?.queued ? t('savedOffline') : t('saved')} · ${name}`);
       // Tell the parents right away (only if they turned notifications on).
       const stObj = students.find((x) => x.id === studentId);
@@ -970,6 +1063,8 @@ async function renderRecord(h, preselectId) {
         if (!marks[studentId]) await store.setAttendance(studentId, date, 'present');
       } catch { /* attendance is a bonus: never block saving */ }
       // Clear the form for the next student, keep the date.
+      prefilled = [];
+      $('#prefillHint').hidden = true;
       $$('[data-scope]').forEach((el) => { el.value = ''; });
       $('#notes').value = '';
       $('#student').value = '';
@@ -1055,18 +1150,19 @@ async function renderDashboard() {
 
 // ---------- Tests ----------
 
+// A card that opens on tap, so long pages stay short on a phone.
+function fold(title, body, { open = false, id = '' } = {}) {
+  return `<details class="card fold"${open ? ' open' : ''}${id ? ` id="${id}"` : ''}><summary><strong>${title}</strong><span class="fold-arrow" aria-hidden="true">⌄</span></summary><div class="fold-body">${body}</div></details>`;
+}
+
 function testsCard(sessions) {
   const tests = sessions.filter((s) => s.kind === 'test').slice(0, 6);
   if (!tests.length) return '';
-  return `
-    <section class="card">
-      <strong>📝 ${t('tests')}</strong>
-      ${tests.map((s) => {
-        const sc = sessionScore(s);
-        return `<div class="row session"><span class="grow">${esc(s.testTitle || t('test'))} · <span class="muted small">${formatDate(s.date)}</span></span>
+  return fold(`📝 ${t('tests')} (${tests.length})`, tests.map((s) => {
+    const sc = sessionScore(s);
+    return `<div class="row session"><span class="grow">${esc(s.testTitle || t('test'))} · <span class="muted small">${formatDate(s.date)}</span></span>
           <strong>${sc != null ? `${fmt(sc)}%` : ''}</strong></div>`;
-      }).join('')}
-    </section>`;
+  }).join(''));
 }
 
 // Words + stars for a score, like the paper reports teachers use.
@@ -1094,7 +1190,7 @@ function rangeText(p) {
 
 function monthName(ym) {
   const [y, m] = ym.split('-').map(Number);
-  return new Date(y, m - 1, 1).toLocaleDateString(getLang() === 'ar' ? 'ar' : 'en-US', { month: 'long', year: 'numeric' });
+  return new Date(y, m - 1, 1).toLocaleDateString(uiLocale(), { month: 'long', year: 'numeric' });
 }
 
 function reportHtml({ student, h, school, sessions, attendance, ym, backHref, extraButtons = '', forParent = false, teachers = [] }) {
@@ -1120,18 +1216,18 @@ function reportHtml({ student, h, school, sessions, attendance, ym, backHref, ex
   const ordered = [...sessions].sort((a, b) => (a.date + (a.createdAt || '')).localeCompare(b.date + (b.createdAt || '')));
   const number = new Map(ordered.map((s, i) => [s.id, i + 1]));
   const days = [...new Set([...inMonth.map((s) => s.date), ...att.map((a) => String(a.date))])].sort();
-  const weekday = (iso) => { const [yy, mm, dd] = iso.split('-').map(Number); return new Date(yy, mm - 1, dd).toLocaleDateString(getLang() === 'ar' ? 'ar' : 'en-US', { weekday: 'long' }); };
+  const weekday = (iso) => { const [yy, mm, dd] = iso.split('-').map(Number); return new Date(yy, mm - 1, dd).toLocaleDateString(uiLocale(), { weekday: 'long' }); };
   const tableRows = days.flatMap((day) => {
     const mark = att.find((a) => String(a.date) === day)?.status;
     const daySessions = inMonth.filter((s) => s.date === day);
     if (!daySessions.length) {
       if (mark !== 'absent' && mark !== 'excused') return [];
-      return [`<tr class="absent"><td>—</td><td><b>${weekday(day)}</b><br><span class="muted small">${day}</span></td>
+      return [`<tr class="absent"><td>—</td><td><b>${weekday(day)}</b><br><span class="muted small">${shortDate(day)}</span></td>
         ${partsUsed.map(() => `<td>${t('att_absent')} 🔴</td>`).join('')}
         <td>${mark === 'excused' ? t('absentExcused') : t('absentNoExcuse')}</td></tr>`];
     }
     return daySessions.map((s) => `<tr><td>#${number.get(s.id) ?? ''}${s.kind === 'test' ? '<br>📝' : ''}</td>
-      <td><b>${weekday(day)}</b><br><span class="muted small">${day}</span></td>
+      <td><b>${weekday(day)}</b><br><span class="muted small">${shortDate(day)}</span></td>
       ${partsUsed.map((part) => {
         const p = (s.parts || []).find((x) => x.part === part);
         return `<td>${p ? `${rangeText(p)}<br>${rating(p.score)}` : '—'}</td>`;
@@ -1165,7 +1261,7 @@ function reportHtml({ student, h, school, sessions, attendance, ym, backHref, ex
           <div class="grow"><strong style="font-size:20px">${t('monthlyReport')} · ${monthName(ym)}</strong>
           <div class="muted">${esc(dn(student))} · ${esc(dn(h))}${school ? ` · ${esc(school)}` : ''}</div>
           ${teachers.length ? `<div class="muted small">${t('teacher')}: ${teachers.map(esc).join('، ')}</div>` : ''}</div></div>
-        <div class="awards" style="grid-template-columns:repeat(3,1fr);margin-top:14px">
+        <div class="awards rep-stats" style="grid-template-columns:repeat(3,1fr);margin-top:14px">
           ${stat(inMonth.length, t('sessionsCount'))}
           ${stat(avg != null ? `${fmt(avg)}%` : '–', t('averageScore'))}
           ${stat(akAvg != null ? `${fmt(akAvg)}/10` : '–', t('akhlaqShort'))}
@@ -1221,12 +1317,12 @@ async function renderTeacherReport(studentId, ym) {
     const lang = student.parentLang || 'en';
     const name = lang === 'ar' && student.nameAr ? student.nameAr : student.name;
     const [y, m] = ym.split('-').map(Number);
-    const month = new Date(y, m - 1, 1).toLocaleDateString(lang === 'ar' ? 'ar' : 'en-US', { month: 'long', year: 'numeric' });
+    const month = new Date(y, m - 1, 1).toLocaleDateString(uiLocale(lang), { month: 'long', year: 'numeric' });
     const text = `${tIn(lang, 'reportMsg').replace('{name}', name).replace('{month}', month)}\n${parentUrl(student)}/report/${ym}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
     pushToParent(student, h, 'report', {
       url: `${parentUrl(student)}/report/${ym}`,
-      month: bothLangs((l) => new Date(y, m - 1, 1).toLocaleDateString(l === 'ar' ? 'ar' : 'en-US', { month: 'long', year: 'numeric' })),
+      month: bothLangs((l) => new Date(y, m - 1, 1).toLocaleDateString(uiLocale(l), { month: 'long', year: 'numeric' })),
     });
   });
 }
@@ -1584,14 +1680,12 @@ async function renderStudent(id) {
     const others = (await store.listHalaqat()).filter((x) => x.id !== h.id);
     if (others.length) {
       moveBox = `
-      <section class="card">
         <strong>${t('moveStudent')}</strong>
         <div class="muted small">${t('moveHelp')}</div>
         <div class="row" style="margin-top:8px">
-          <select id="moveTo" class="grow">${others.map((x) => `<option value="${x.id}">${esc(x.name)} · ${t(`prog_${x.program}`)}</option>`).join('')}</select>
+          <select id="moveTo" class="grow">${others.map((x) => `<option value="${x.id}">${esc(dn(x))} · ${t(`prog_${x.program}`)}</option>`).join('')}</select>
           <button class="btn secondary" id="move">${t('move')}</button>
-        </div>
-      </section>`;
+        </div>`;
     }
   }
 
@@ -1604,16 +1698,7 @@ async function renderStudent(id) {
       </div>
       ${progressPanel(sessions, h, `#/cert/${student.id}`)}
       ${revisionCard(sessions, h)}
-      ${testsCard(sessions)}
       ${attendanceSummary(await store.listAttendanceForStudent(student.id))}
-      <section class="card">
-        <strong>${t('names')}</strong>
-        <div class="grid2">
-          <div><label for="nEn">${t('nameEnglish')}</label><input type="text" id="nEn" value="${esc(student.name)}" autocomplete="off"></div>
-          <div><label for="nAr">${t('nameArabic')}</label><input type="text" id="nAr" dir="rtl" value="${esc(student.nameAr || '')}" autocomplete="off"></div>
-        </div>
-        <div class="btn-row"><button class="btn secondary" id="saveNames">${t('save')}</button></div>
-      </section>
       <section class="card">
         <strong>${t('parentLink')}</strong>
         <div class="row" style="margin-top:8px">
@@ -1625,18 +1710,25 @@ async function renderStudent(id) {
         </div>
         ${isDemo() ? `<div class="muted small" style="margin-top:6px">${t('parentLinkDemo')}</div>` : ''}
       </section>
-      <section class="card">
-        <strong>${t('history')}</strong>
-        ${historyList(sessions, h.program, { canDelete: true }) || `<div class="muted">${t('never')}</div>`}
-      </section>
-      ${moveBox}
-      <button class="btn danger" id="delStudent">${t('delete')} · ${esc(student.name)}</button>
+      ${testsCard(sessions)}
+      ${fold(`🗂 ${t('history')} (${sessions.length})`, historyList(sessions, h.program, { canDelete: true }) || `<div class="muted">${t('never')}</div>`)}
+      ${fold(`⚙︎ ${t('studentSettings')}`, `
+        <strong>${t('names')}</strong>
+        <div class="grid2">
+          <div><label for="nEn">${t('nameEnglish')}</label><input type="text" id="nEn" dir="ltr" value="${esc(student.name)}" autocomplete="off"></div>
+          <div><label for="nAr">${t('nameArabic')}</label><input type="text" id="nAr" dir="rtl" value="${esc(student.nameAr || '')}" autocomplete="off"></div>
+        </div>
+        <div class="btn-row"><button class="btn secondary" id="saveNames">${t('save')}</button></div>
+        ${moveBox ? `<hr class="soft">${moveBox}` : ''}
+        <hr class="soft">
+        <button class="btn danger" id="delStudent">${t('delete')} · ${esc(dn(student))}</button>`)}
     </main>`;
 
   $('#saveNames').addEventListener('click', async () => {
-    const name = $('#nEn').value.trim();
-    if (!name) return;
-    await store.saveStudent({ ...student, name, nameAr: $('#nAr').value.trim() });
+    const nameAr = $('#nAr').value.trim();
+    const name = $('#nEn').value.trim() || nameAr;
+    if (!name) return toast(t('needName'), true);
+    await store.saveStudent({ ...student, name, nameAr });
     toast(t('saved'));
     render();
   });
@@ -1671,7 +1763,7 @@ async function renderStudent(id) {
 // ---------- Progress: juz map, khatm estimate, Qaida lessons ----------
 
 function monthYear(d) {
-  return d.toLocaleDateString(getLang() === 'ar' ? 'ar' : 'en-US', { month: 'long', year: 'numeric' });
+  return d.toLocaleDateString(uiLocale(), { month: 'long', year: 'numeric' });
 }
 
 function progressPanel(sessions, h, certBase) {
@@ -1756,16 +1848,13 @@ async function renderParent(token) {
       ${notifyCard(token)}
       <div class="muted" style="margin-bottom:12px">${view.school ? `${esc(view.school)} · ` : ''}${esc(dn(h))} · ${t(`prog_${h.program}`)}</div>
       ${won.length ? `<section class="card"><strong>🏆 ${t('awards')}</strong><div>${won.map((w) => `<span class="pill" style="margin:6px 4px 0 0">${w}</span>`).join('')}</div></section>` : ''}
+      ${homework ? `<section class="card"><strong>${t('homework')}</strong><div style="margin-top:4px">${describePart(homework, h.program)}</div></section>` : ''}
       ${sessions.length ? progressSummary(sessions, h.program) : ''}
       <div class="btn-row" style="margin-top:0;margin-bottom:12px"><a class="btn secondary" href="#/p/${token}/report">📄 ${t('monthlyReport')}</a></div>
       ${progressPanel(sessions, h, `#/p/${token}/cert`)}
-      ${testsCard(sessions)}
       ${attendanceSummary(view.attendance || [])}
-      ${homework ? `<section class="card"><strong>${t('homework')}</strong><div style="margin-top:4px">${describePart(homework, h.program)}</div></section>` : ''}
-      <section class="card">
-        <strong>${t('history')}</strong>
-        ${sessions.length ? historyList(sessions, h.program, { canDelete: false }) : `<div class="muted">${t('never')}</div>`}
-      </section>
+      ${testsCard(sessions)}
+      ${fold(`🗂 ${t('history')} (${sessions.length})`, sessions.length ? historyList(sessions, h.program, { canDelete: false }) : `<div class="muted">${t('never')}</div>`)}
       <div class="btn-row" style="justify-content:center"><button class="btn" id="ack">${localStorage.getItem(`irtaqi.ack.${token}`) === todayISO() ? `✓ ${t('ackDone')}` : `✓ ${t('ackButton')}`}</button></div>
       <p class="muted small" style="text-align:center">${t('readOnly')}</p>
     </main>`;
@@ -1778,7 +1867,7 @@ async function renderParent(token) {
       localStorage.setItem('irtaqi.push', token);
       toast(t('notifyOn'));
       render();
-    } catch (e) { toast(`${t('notifyFailed')} (${e.message})`, true); $('#notifyBtn').disabled = false; }
+    } catch (e) { toast(isNetworkError(e) ? t('offline') : friendlyError(e, 'notifyFailed'), true); $('#notifyBtn').disabled = false; }
   });
   $('#ack').addEventListener('click', async () => {
     try {
@@ -1786,7 +1875,7 @@ async function renderParent(token) {
       localStorage.setItem(`irtaqi.ack.${token}`, todayISO());
       $('#ack').textContent = `✓ ${t('ackDone')}`;
       toast(t('ackThanks'));
-    } catch (e) { toast(e.message, true); }
+    } catch (e) { toast(friendlyError(e), true); }
   });
   $('#lang').addEventListener('click', () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); render(); });
 }
@@ -1818,15 +1907,14 @@ async function renderSettings() {
         <div class="btn-row"><button class="btn" id="leaveDemo">${t('leaveDemo')}</button></div>
       </section>` : ''}
       ${isDemo() ? backupCard() : ''}
-      ${isDemo() ? `
-      <section class="card">
-        <div class="btn-row" style="margin-top:0">
+      ${isDemo() ? fold(`🧪 ${t('demoTools')}`, `
+        <div class="muted small">${t('demoToolsHelp')}</div>
+        <div class="btn-row">
           <button class="btn secondary" id="export">${t('exportData')}</button>
           <label class="btn secondary" style="margin:0">${t('importData')}<input type="file" id="import" accept="application/json" hidden></label>
           <button class="btn secondary" id="sample">${t('loadSample')}</button>
           <button class="btn danger" id="reset">${t('resetData')}</button>
-        </div>
-      </section>` : ''}
+        </div>`) : ''}
       ${installCard({ force: true }).replace('id="installCard"', 'id="installCard" data-force="1"')}
       <p class="muted small" style="text-align:center">Irtaqi · ${document.documentElement.dataset.version || ''}</p>
     </main>`;

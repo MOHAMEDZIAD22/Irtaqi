@@ -378,3 +378,16 @@ a.juz small { font-size: 10px; line-height: 1; }
   .juz { font-size: 10px; border-radius: 4px; }
   .day-table tr { break-inside: avoid; }
 }
+
+/* v1.14: cards that open on tap (student and parent pages) */
+details.fold { padding: 0; }
+details.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 16px; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold .fold-arrow { font-size: 1.1rem; color: var(--muted, #6b6b6b); transition: transform .2s; line-height: 1; }
+details.fold[open] .fold-arrow { transform: rotate(180deg); }
+details.fold .fold-body { padding: 0 16px 14px; }
+hr.soft { border: 0; border-top: 1px solid var(--line, #e5e3dc); margin: 14px 0; }
+.prefill-hint { margin: -4px 0 8px; color: var(--gold, #a87b22); }
+/* no lonely card at the end of the report summary */
+.rep-stats > :last-child:nth-child(3n+1) { grid-column: 1 / -1; }
+.rep-stats > :last-child:nth-child(3n+2) { grid-column: span 2; }
