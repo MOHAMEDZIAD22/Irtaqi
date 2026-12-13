@@ -3,15 +3,17 @@
    inset-inline) instead of left/right, so the layout flips correctly in Arabic (RTL). */
 
 :root {
-  --green: #0b5550;
-  --green-dark: #073b38;
-  --green-soft: #e3f1ef;
-  --gold: #b8892b;
+  /* Theme R6 "Charcoal": dark grey + gold. Change these to re-theme the whole app. */
+  --primary: #22272e;
+  --primary-dark: #16191e;
+  --primary-soft: #ecebe6;
+  --gold: #a87b22;
+  --gold-bright: #d9b25c;
   --gold-soft: #f8f0dd;
-  --ink: #1d2523;
-  --muted: #5f6d6a;
-  --line: #d9e2e0;
-  --bg: #f6f8f7;
+  --ink: #1d2023;
+  --muted: #62666b;
+  --line: #e0dfda;
+  --bg: #f7f6f3;
   --card: #ffffff;
   --danger: #b3261e;
   --radius: 14px;
@@ -42,7 +44,7 @@ body {
   gap: 8px;
   padding: 10px 16px;
   padding-top: max(10px, env(safe-area-inset-top));
-  background: var(--green);
+  background: var(--primary);
   color: #fff;
 }
 .brand { width: 32px; height: 32px; border-radius: 8px; display: block; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25); }
@@ -78,7 +80,7 @@ h3 { font-size: 16px; margin: 16px 0 8px; color: var(--muted); font-weight: 600;
 }
 
 a.card { display: block; color: inherit; text-decoration: none; }
-a.card:active { background: var(--green-soft); }
+a.card:active { background: var(--primary-soft); }
 
 .row { display: flex; align-items: center; gap: 10px; }
 .row .grow { flex: 1; min-width: 0; }
@@ -88,8 +90,8 @@ a.card:active { background: var(--green-soft); }
   display: inline-block;
   padding: 2px 10px;
   border-radius: 999px;
-  background: var(--green-soft);
-  color: var(--green);
+  background: var(--primary-soft);
+  color: var(--primary);
   font-size: 13px;
   font-weight: 600;
 }
@@ -101,9 +103,9 @@ a.card:active { background: var(--green-soft); }
   gap: 6px;
   min-height: 44px; /* big enough for a finger */
   padding: 10px 18px;
-  border: 1px solid var(--green);
+  border: 1px solid var(--primary);
   border-radius: 12px;
-  background: var(--green);
+  background: var(--primary);
   color: #fff;
   font: inherit;
   font-weight: 600;
@@ -111,7 +113,7 @@ a.card:active { background: var(--green-soft); }
   text-decoration: none;
 }
 .btn:disabled { opacity: 0.55; cursor: default; }
-.btn.secondary { background: #fff; color: var(--green); }
+.btn.secondary { background: #fff; color: var(--primary); }
 .btn.danger { background: #fff; color: var(--danger); border-color: var(--danger); }
 .btn.block { width: 100%; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
@@ -141,7 +143,7 @@ a.card:active { background: var(--green-soft); }
   font-weight: 600;
   white-space: nowrap;
 }
-.tabs a.active { background: var(--green); border-color: var(--green); color: #fff; }
+.tabs a.active { background: var(--primary); border-color: var(--primary); color: #fff; }
 
 label { display: block; font-size: 14px; color: var(--muted); margin: 10px 0 4px; }
 input[type="text"], input[type="date"], select, textarea {
@@ -155,13 +157,13 @@ input[type="text"], input[type="date"], select, textarea {
   font: inherit;
 }
 textarea { min-height: 70px; resize: vertical; }
-input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); outline-offset: 1px; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
 
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
 .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 10px; }
 
 .check { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 16px; margin: 8px 0; }
-.check input { width: 22px; height: 22px; accent-color: var(--green); }
+.check input { width: 22px; height: 22px; accent-color: var(--primary); }
 
 .part-box {
   border: 1px solid var(--line);
@@ -170,7 +172,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
   margin-top: 12px;
   background: #fbfcfc;
 }
-.part-box > .part-title { margin: 10px 0 0; color: var(--green); font-weight: 700; }
+.part-box > .part-title { margin: 10px 0 0; color: var(--primary); font-weight: 700; }
 
 /* ---- Voice ---- */
 .voice { text-align: center; padding: 18px 16px; }
@@ -179,13 +181,13 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
   height: 92px;
   border-radius: 50%;
   border: none;
-  background: var(--green);
+  background: var(--primary);
   color: #fff;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 6px 18px rgba(11, 85, 80, 0.3);
+  box-shadow: 0 6px 18px rgba(34, 39, 46, 0.3);
 }
 .mic svg { width: 40px; height: 40px; }
 .mic.on { background: var(--danger); animation: pulse 1.2s infinite; }
@@ -195,7 +197,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 }
 .voice-lang { display: inline-flex; gap: 4px; margin-top: 10px; }
 .voice-lang button { min-height: 32px; padding: 2px 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font: inherit; cursor: pointer; }
-.voice-lang button.active { background: var(--green-soft); border-color: var(--green); color: var(--green); font-weight: 700; }
+.voice-lang button.active { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); font-weight: 700; }
 .transcript { margin-top: 12px; min-height: 24px; font-size: 17px; }
 .transcript:empty { display: none; }
 
@@ -203,12 +205,13 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--green); out
 .awards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .award { text-align: center; padding: 16px 10px; margin: 0; }
 .award .label { font-size: 13px; color: var(--muted); font-weight: 600; }
-.award .who { font-size: 20px; font-weight: 700; margin-top: 6px; color: var(--green); }
+.award .who { font-size: 20px; font-weight: 700; margin-top: 6px; color: var(--primary); }
+.topbar { border-bottom: 3px solid var(--gold-bright); }
 .award .value { font-size: 14px; color: var(--gold); font-weight: 600; }
 .award.empty .who { color: var(--muted); font-size: 14px; font-weight: 400; }
 
 /* ---- Welcome ---- */
-.welcome { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; background: var(--green); color: #fff; }
+.welcome { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; background: var(--primary); color: #fff; }
 .welcome .logo { width: 112px; height: 112px; margin-bottom: 14px; border-radius: 26px; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.3), 0 10px 30px rgba(0, 0, 0, 0.25); }
 .welcome h1 { margin: 0; font-size: 34px; }
 .welcome p { margin: 6px 0 28px; opacity: 0.85; }

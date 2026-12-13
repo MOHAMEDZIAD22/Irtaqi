@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0b5550"/>
+  <rect width="512" height="512" rx="112" fill="#22272e"/>
   <!-- progress ring: the part done (solid) and the part still to go (faded) -->
   <path d="M178.0 250.0A78 78 0 0 1 256.0 172.0" stroke="#d9b25c" stroke-width="26" fill="none" stroke-linecap="round"/>
   <path d="M256.0 172.0A78 78 0 0 1 334.0 250.0" stroke="#d9b25c" stroke-width="26" fill="none" stroke-linecap="round" opacity="0.35"/>
   <path transform="translate(256 240) scale(0.9)" d="M0 -32l12 25 28 4-20 19 5 28-25-13-25 13 5-28-20-19 28-4z" fill="#d9b25c"/>
   <!-- open mushaf -->
-  <path d="M256 300c-40-24-90-30-146-26v100c56-4 106 2 146 26z" fill="#e3f1ef"/>
-  <path d="M256 300c40-24 90-30 146-26v100c-56-4-106 2-146 26z" fill="#cfe5e1"/>
-  <path d="M256 300v100" stroke="#0b5550" stroke-width="5"/>
+  <path d="M256 300c-40-24-90-30-146-26v100c56-4 106 2 146 26z" fill="#f1f1ee"/>
+  <path d="M256 300c40-24 90-30 146-26v100c-56-4-106 2-146 26z" fill="#e2e2dd"/>
+  <path d="M256 300v100" stroke="#22272e" stroke-width="5"/>
 </svg>
