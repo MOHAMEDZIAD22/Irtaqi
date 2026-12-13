@@ -35,7 +35,11 @@ Row Level Security in `supabase/schema.sql` enforces all of this inside the data
 ```
 index.html              the only page; JavaScript draws each screen
 css/style.css           styles (mobile first, RTL-safe)
-js/app.js               screens and buttons (hash routing: #/h/ID, #/p/TOKEN …)
+js/app.js               router only: picks the screen from the address (#/h/ID, #/p/TOKEN …)
+js/ui.js                shared helpers (toast, top bar, dates, names, state)
+js/notify.js            automatic notifications to parents
+js/install.js           "install on your phone" card
+js/screens/*.js         one file per screen (record, student, parent, report, certificate …)
 js/store.js             all data reads/writes (demo: localStorage)
 js/parser.js            turns spoken words into form fields
 js/voice.js             microphone and speech recognition
