@@ -315,3 +315,7 @@ alter table schools add column name_ar text;
 
 -- Added later by migration_005_qaida_lessons.sql (parent_view above is replaced by the version there)
 alter table halaqat add column qaida_lessons smallint not null default 17 check (qaida_lessons between 1 and 60);
+
+-- Added later by migration_006 (parent_view with attendance) and migration_007:
+alter table sessions add column kind text not null default 'lesson' check (kind in ('lesson', 'test'));
+alter table sessions add column test_title text;

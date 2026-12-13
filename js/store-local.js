@@ -216,6 +216,7 @@ export async function loadSample() {
       data.sessions.push({
         id: newId(), studentId: s.id, halaqaId: h.id, date, createdAt: String(d.getTime() + i),
         akhlaq: [10, 8, 9, 9][i], notes: '', source: 'text',
+        kind: back % 6 === 0 ? 'test' : 'lesson', testTitle: back % 6 === 0 ? 'Weekly test' : '',
         parts: [
           { part: 'new', surah: 67, fromAyah: ayah, toAyah: Math.min(30, ayah + 2), score, mistakesHifz: Math.max(0, Math.round((100 - score) / 10)), mistakesTajweed: i % 3 },
           { part: 'near', surah: 68, fromAyah: 1, toAyah: 20, score: Math.min(100, score + 3), mistakesHifz: 1, mistakesTajweed: 0 },

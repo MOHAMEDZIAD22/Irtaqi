@@ -303,6 +303,7 @@ export function sessionToApp(s) {
   return {
     id: s.id, studentId: s.student_id, halaqaId: s.halaqa_id, date: s.date, akhlaq: s.akhlaq,
     notes: s.notes || '', source: s.source, createdAt: s.created_at,
+    kind: s.kind || 'lesson', testTitle: s.test_title || '',
     parts: (s.session_parts || s.parts || []).map((p) => clean(partToApp(p))),
     next: Object.keys(next).length ? next : null,
   };
@@ -329,6 +330,7 @@ export async function saveSession(s) {
     id, student_id: s.studentId, halaqa_id: s.halaqaId, teacher_id: user?.id, date: s.date, akhlaq: s.akhlaq,
     next_surah: n.surah ?? null, next_from: n.fromAyah ?? null, next_to: n.toAyah ?? null,
     next_lesson: n.lesson ?? null, next_page: n.page ?? null, notes: s.notes || null, source: s.source,
+    kind: s.kind === 'test' ? 'test' : 'lesson', test_title: s.testTitle || null,
   };
   const parts = (s.parts || []).map((p) => ({
     id: crypto.randomUUID(), session_id: id, part: p.part, surah: p.surah ?? null, from_ayah: p.fromAyah ?? null, to_ayah: p.toAyah ?? null,

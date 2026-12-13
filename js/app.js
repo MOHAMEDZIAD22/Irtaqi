@@ -19,7 +19,7 @@ import { SURAHS } from './surahs.js';
 import { parseTranscript } from './parser.js';
 import { voiceSupported, startListening } from './voice.js';
 import { leaderboard, sessionScore } from './stats.js';
-import { hifzProgress, qaidaProgress, QURAN } from './progress.js';
+import { hifzProgress, qaidaProgress, pagesBetween, QURAN } from './progress.js';
 import { isDemo, setDemo, SUPABASE_URL } from './config.js';
 
 const hasOnline = () => Boolean(SUPABASE_URL);
@@ -140,6 +140,7 @@ async function render() {
   // that what it needs exists, and shows "Not found" instead of crashing.
   try {
     // Parents never need an account.
+    if (parts[0] === 'p' && parts[1] && parts[2] === 'report') return await renderParentReport(parts[1], parts[3] || todayISO().slice(0, 7));
     if (parts[0] === 'p' && parts[1]) return await renderParent(parts[1]);
 
     if (!isDemo()) {
@@ -170,6 +171,7 @@ async function render() {
       if (parts[2] === 'edit') return await renderHalaqaForm(halaqa);
       return await renderHalaqa(halaqa);
     }
+    if (parts[0] === 's' && parts[1] && parts[2] === 'report') return await renderTeacherReport(parts[1], parts[3] || todayISO().slice(0, 7));
     if (parts[0] === 's' && parts[1]) return await renderStudent(parts[1]);
     if (parts[0] === 'cert' && parts[3]) return await renderCertificate(parts[1], parts[2], parts[3], parts[4]);
     return renderNotFound();
@@ -677,6 +679,8 @@ async function renderRecord(h, preselectId) {
           ${nextFields(h.program)}
         </div>
 
+        <label class="check"><input type="checkbox" id="isTest"> ${t('thisIsTest')}</label>
+        <input type="text" id="testTitle" placeholder="${t('testTitlePh')}" autocomplete="off" hidden>
         <label for="notes">${t('notes')}</label>
         <textarea id="notes"></textarea>
 
@@ -685,6 +689,7 @@ async function renderRecord(h, preselectId) {
     </main>`;
 
   let lastSource = 'text';
+  $('#isTest').addEventListener('change', (e) => { $('#testTitle').hidden = !e.target.checked; });
 
   // ----- Voice -----
   $$('[data-vl]').forEach((b) => b.addEventListener('click', () => {
@@ -772,6 +777,8 @@ async function renderRecord(h, preselectId) {
         next: Object.keys(next).length ? next : null,
         notes: $('#notes').value.trim(),
         source: lastSource,
+        kind: $('#isTest').checked ? 'test' : 'lesson',
+        testTitle: $('#isTest').checked ? ($('#testTitle').value.trim() || t('weeklyTest')) : '',
       });
       const name = students.find((s) => s.id === studentId)?.name || '';
       toast(`${saved?.queued ? t('savedOffline') : t('saved')} · ${name}`);
@@ -784,6 +791,9 @@ async function renderRecord(h, preselectId) {
       $$('[data-scope]').forEach((el) => { el.value = ''; });
       $('#notes').value = '';
       $('#student').value = '';
+      $('#isTest').checked = false;
+      $('#testTitle').value = '';
+      $('#testTitle').hidden = true;
       $('#transcript').textContent = '';
       lastSource = 'text';
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -792,6 +802,127 @@ async function renderRecord(h, preselectId) {
       $('#save').disabled = false;
     }
   });
+}
+
+// ---------- Tests ----------
+
+function testsCard(sessions) {
+  const tests = sessions.filter((s) => s.kind === 'test').slice(0, 6);
+  if (!tests.length) return '';
+  return `
+    <section class="card">
+      <strong>📝 ${t('tests')}</strong>
+      ${tests.map((s) => {
+        const sc = sessionScore(s);
+        return `<div class="row session"><span class="grow">${esc(s.testTitle || t('test'))} · <span class="muted small">${formatDate(s.date)}</span></span>
+          <strong>${sc != null ? `${fmt(sc)}%` : ''}</strong></div>`;
+      }).join('')}
+    </section>`;
+}
+
+// ---------- Monthly report (for parents) ----------
+
+function monthName(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString(getLang() === 'ar' ? 'ar' : 'en-US', { month: 'long', year: 'numeric' });
+}
+
+function reportHtml({ student, h, school, sessions, attendance, ym, backHref, extraButtons = '', forParent = false }) {
+  const from = `${ym}-01`;
+  const [y, m] = ym.split('-').map(Number);
+  const to = dateToISO(new Date(y, m, 0));
+  const inMonth = sessions.filter((s) => s.date >= from && s.date <= to);
+  const att = (attendance || []).filter((a) => String(a.date) >= from && String(a.date) <= to);
+  const scores = inMonth.map(sessionScore).filter((x) => x != null);
+  const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
+  const ak = inMonth.map((s) => s.akhlaq).filter((x) => x != null);
+  const akAvg = ak.length ? ak.reduce((a, b) => a + b, 0) / ak.length : null;
+  const count = (k) => att.filter((a) => a.status === k).length;
+  const tests = inMonth.filter((s) => s.kind === 'test');
+  const stat = (v, label) => `<div class="card award" style="padding:10px 4px;margin:0"><div class="who" style="margin:0">${v}</div><div class="label">${label}</div></div>`;
+
+  let progressLine = '';
+  if (h.program === 'qaida') {
+    const lessons = inMonth.flatMap((s) => (s.parts || []).map((p) => p.lesson)).filter((x) => x != null);
+    if (lessons.length) progressLine = t('reportQaida').replace('{a}', Math.min(...lessons)).replace('{b}', Math.max(...lessons));
+  } else {
+    const pg = pagesBetween(sessions, from, to);
+    const surahs = [...new Set(inMonth.flatMap((s) => (s.parts || []).filter((p) => p.part === 'new' && p.surah).map((p) => p.surah)))];
+    if (pg > 0 || surahs.length) {
+      progressLine = t('reportPages').replace('{x}', fmt(pg)) + (surahs.length ? ` (${surahs.map((n) => esc(surahName(n))).join('، ')})` : '');
+    }
+  }
+
+  return `
+    <div class="no-print">${forParent
+      ? `<header class="topbar"><a class="icon-btn" href="${backHref}" aria-label="${t('back')}">${getLang() === 'ar' ? '→' : '←'}</a><img class="brand" src="icons/icon.svg" alt=""><h1>${t('monthlyReport')}</h1></header>`
+      : topbar(t('monthlyReport'), backHref)}</div>
+    <main>
+      <div class="btn-row no-print" style="margin-top:0;margin-bottom:12px">
+        <button class="btn" id="print">${t('printCert')}</button>${extraButtons}
+      </div>
+      <div class="report">
+        <div class="row"><img src="icons/icon.svg" alt="" style="width:44px;height:44px;border-radius:10px">
+          <div class="grow"><strong style="font-size:20px">${t('monthlyReport')} · ${monthName(ym)}</strong>
+          <div class="muted">${esc(dn(student))} · ${esc(dn(h))}${school ? ` · ${esc(school)}` : ''}</div></div></div>
+        <div class="awards" style="grid-template-columns:repeat(3,1fr);margin-top:14px">
+          ${stat(inMonth.length, t('sessionsCount'))}
+          ${stat(avg != null ? `${fmt(avg)}%` : '–', t('averageScore'))}
+          ${stat(akAvg != null ? `${fmt(akAvg)}/10` : '–', t('akhlaqShort'))}
+          ${stat(count('present'), t('att_present'))}
+          ${stat(count('late'), t('att_late'))}
+          ${stat(count('absent'), t('att_absent'))}
+        </div>
+        ${progressLine ? `<h3>${t('thisMonthProgress')}</h3><p>${progressLine}</p>` : ''}
+        ${tests.length ? `<h3>📝 ${t('tests')}</h3>${tests.map((s) => `<div class="row session"><span class="grow">${esc(s.testTitle || t('test'))} · ${formatDate(s.date)}</span><strong>${sessionScore(s) != null ? `${fmt(sessionScore(s))}%` : ''}</strong></div>`).join('')}` : ''}
+        ${progressPanel(sessions, h)}
+        ${!inMonth.length ? `<p class="muted">${t('noSessionsMonth')}</p>` : ''}
+        <p class="muted small" style="text-align:center;margin-top:16px">Irtaqi · ارتقِ</p>
+      </div>
+    </main>`;
+}
+
+function monthPicker(ym, base) {
+  const [y, m] = ym.split('-').map(Number);
+  const prev = dateToISO(new Date(y, m - 2, 1)).slice(0, 7);
+  const next = dateToISO(new Date(y, m, 1)).slice(0, 7);
+  return `<a class="btn secondary" href="${base}/${prev}">${getLang() === 'ar' ? '→' : '←'}</a>
+    ${next <= todayISO().slice(0, 7) ? `<a class="btn secondary" href="${base}/${next}">${getLang() === 'ar' ? '←' : '→'}</a>` : ''}`;
+}
+
+async function renderTeacherReport(studentId, ym) {
+  const student = await store.getStudent(studentId);
+  if (!student) return renderNotFound();
+  const h = await store.getHalaqa(student.halaqaId);
+  if (!h) return renderNotFound();
+  const school = isDemo() ? '' : dn(await store.account.currentSchool());
+  const sessions = await store.listSessionsForStudent(student.id);
+  const attendance = await store.listAttendanceForStudent(student.id);
+  app.innerHTML = reportHtml({
+    student, h, school, sessions, attendance, ym, backHref: `#/s/${student.id}`,
+    extraButtons: `<button class="btn secondary" id="sendReport">${t('sendReport')}</button>${monthPicker(ym, `#/s/${student.id}/report`)}`,
+  });
+  $('#print').addEventListener('click', () => window.print());
+  $('#sendReport').addEventListener('click', () => {
+    const lang = student.parentLang || 'en';
+    const name = lang === 'ar' && student.nameAr ? student.nameAr : student.name;
+    const [y, m] = ym.split('-').map(Number);
+    const month = new Date(y, m - 1, 1).toLocaleDateString(lang === 'ar' ? 'ar' : 'en-US', { month: 'long', year: 'numeric' });
+    const text = `${tIn(lang, 'reportMsg').replace('{name}', name).replace('{month}', month)}\n${parentUrl(student)}/report/${ym}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+  });
+}
+
+async function renderParentReport(token, ym) {
+  const view = await store.getParentView(token);
+  if (!view) return renderNotFound();
+  app.innerHTML = reportHtml({
+    student: view.student, h: view.halaqa, school: view.school, sessions: view.sessions, attendance: view.attendance, ym,
+    backHref: `#/p/${token}`, forParent: true,
+    extraButtons: `<button class="btn secondary" id="lang">${getLang() === 'ar' ? 'English' : 'العربية'}</button>${monthPicker(ym, `#/p/${token}/report`)}`,
+  });
+  $('#print').addEventListener('click', () => window.print());
+  $('#lang').addEventListener('click', () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); render(); });
 }
 
 // ---------- Attendance ----------
@@ -1042,7 +1173,7 @@ function historyList(sessions, program, { canDelete }) {
   return sessions.map((s) => `
     <div class="session">
       <div class="row">
-        <span class="date grow">${formatDate(s.date)}</span>
+        <span class="date grow">${formatDate(s.date)}${s.kind === 'test' ? ` <span class="pill test">📝 ${esc(s.testTitle || t('test'))}</span>` : ''}</span>
         ${s.akhlaq != null ? `<span class="muted small">${t('akhlaqShort')} ${s.akhlaq}/10</span>` : ''}
         ${canDelete ? `<button class="icon-btn" data-del="${s.id}" aria-label="${t('delete')}">✕</button>` : ''}
       </div>
@@ -1088,8 +1219,10 @@ async function renderStudent(id) {
     <main>
       <div class="btn-row" style="margin-top:0;margin-bottom:12px">
         <a class="btn" href="#/h/${h.id}/record/${student.id}">🎙︎ ${t('record')}</a>
+        <a class="btn secondary" href="#/s/${student.id}/report">📄 ${t('monthlyReport')}</a>
       </div>
       ${progressPanel(sessions, h)}
+      ${testsCard(sessions)}
       ${attendanceSummary(await store.listAttendanceForStudent(student.id))}
       <section class="card">
         <strong>${t('names')}</strong>
@@ -1234,7 +1367,9 @@ async function renderParent(token) {
       <div class="muted" style="margin-bottom:12px">${view.school ? `${esc(view.school)} · ` : ''}${esc(dn(h))} · ${t(`prog_${h.program}`)}</div>
       ${won.length ? `<section class="card"><strong>🏆 ${t('awards')}</strong><div>${won.map((w) => `<span class="pill" style="margin:6px 4px 0 0">${w}</span>`).join('')}</div></section>` : ''}
       ${sessions.length ? progressSummary(sessions, h.program) : ''}
+      <div class="btn-row" style="margin-top:0;margin-bottom:12px"><a class="btn secondary" href="#/p/${token}/report">📄 ${t('monthlyReport')}</a></div>
       ${progressPanel(sessions, h)}
+      ${testsCard(sessions)}
       ${attendanceSummary(view.attendance || [])}
       ${homework ? `<section class="card"><strong>${t('homework')}</strong><div style="margin-top:4px">${describePart(homework, h.program)}</div></section>` : ''}
       <section class="card">

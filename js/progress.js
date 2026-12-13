@@ -90,6 +90,20 @@ export function hifzProgress(sessions, today) {
   };
 }
 
+// Pages memorized for the first time between two dates (inclusive), for the monthly report.
+export function pagesBetween(sessions, from, to) {
+  const firstDate = new Map();
+  for (const s of [...sessions].sort((a, b) => a.date.localeCompare(b.date))) {
+    for (const p of s.parts || []) {
+      if (!MEMO_PARTS.has(p.part)) continue;
+      for (const i of ayahsOfPart(p)) if (!firstDate.has(i)) firstDate.set(i, s.date);
+    }
+  }
+  let pages = 0;
+  for (const [i, date] of firstDate) if (date >= from && date <= to) pages += 1 / AYAHS_ON_PAGE[PAGE_OF[i]];
+  return pages;
+}
+
 // Noorani Qaida: the highest lesson reached, out of the book's lesson count.
 export function qaidaProgress(sessions, totalLessons, today) {
   const withLesson = sessions

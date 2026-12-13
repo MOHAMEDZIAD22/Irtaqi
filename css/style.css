@@ -332,3 +332,8 @@ a { color: var(--primary); }
 .att.late.on { background: #b26a00; border-color: #b26a00; color: #fff; }
 .att.absent.on { background: var(--danger); border-color: var(--danger); color: #fff; }
 .tabs a { font-size: 14px; padding: 9px 6px; }
+
+/* ---- Tests and monthly report ---- */
+.pill.test { background: var(--gold-soft); color: #7a5a14; font-size: 12px; }
+.report { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+@media print { .report { border: none; padding: 0; } }
