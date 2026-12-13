@@ -159,7 +159,7 @@ export async function resetAll() {
 export async function loadSample() {
   const data = load();
   const h = { id: newId(), name: 'Halaqa Al-Fajr', nameAr: 'حلقة الفجر', program: 'hifz', parts: ['new', 'near', 'far'], createdAt: Date.now() };
-  const q = { id: newId(), name: 'Noorani Kids', nameAr: 'القاعدة النورانية للصغار', program: 'qaida', parts: ['main'], createdAt: Date.now() };
+  const q = { id: newId(), name: 'Noorani Kids', nameAr: 'القاعدة النورانية للصغار', program: 'qaida', parts: ['main'], qaidaLessons: 17, createdAt: Date.now() };
   data.halaqat.push(h, q);
 
   const names = ['Ahmad', 'Yusuf', 'Omar', 'Bilal'];

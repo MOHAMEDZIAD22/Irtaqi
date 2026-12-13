@@ -312,3 +312,6 @@ grant execute on function parent_awards(text, date) to anon, authenticated;
 alter table students add column name_ar text;
 alter table halaqat add column name_ar text;
 alter table schools add column name_ar text;
+
+-- Added later by migration_005_qaida_lessons.sql (parent_view above is replaced by the version there)
+alter table halaqat add column qaida_lessons smallint not null default 17 check (qaida_lessons between 1 and 60);

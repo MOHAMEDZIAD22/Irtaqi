@@ -19,11 +19,15 @@ import { SURAHS } from './surahs.js';
 import { parseTranscript } from './parser.js';
 import { voiceSupported, startListening } from './voice.js';
 import { leaderboard, sessionScore } from './stats.js';
+import { hifzProgress, qaidaProgress, QURAN } from './progress.js';
 import { isDemo, setDemo, SUPABASE_URL } from './config.js';
 
 const hasOnline = () => Boolean(SUPABASE_URL);
 
 const app = document.getElementById('app');
+
+// Show the Arabic name when the screen is in Arabic and one was entered.
+const dn = (x) => (x && getLang() === 'ar' && x.nameAr ? x.nameAr : x?.name || '');
 
 // ---------- Small UI helpers ----------
 
@@ -470,6 +474,11 @@ async function renderHalaqaForm(halaqa) {
         <select id="program">
           ${['hifz', 'tajweed', 'qaida'].map((p) => `<option value="${p}" ${h.program === p ? 'selected' : ''}>${t(`prog_${p}`)}</option>`).join('')}
         </select>
+        <div id="qaida-wrap">
+          <label for="qlessons">${t('qaidaLessons')}</label>
+          <input type="text" inputmode="numeric" id="qlessons" value="${h.qaidaLessons || 17}">
+          <div class="muted small">${t('qaidaLessonsHelp')}</div>
+        </div>
         <div id="parts-wrap">
           <label>${t('parts')}</label>
           <div class="muted small">${t('partsHelp')}</div>
@@ -483,7 +492,10 @@ async function renderHalaqaForm(halaqa) {
       </form>
     </main>`;
 
-  const showParts = () => { $('#parts-wrap').hidden = $('#program').value !== 'hifz'; };
+  const showParts = () => {
+    $('#parts-wrap').hidden = $('#program').value !== 'hifz';
+    $('#qaida-wrap').hidden = $('#program').value !== 'qaida';
+  };
   $('#program').addEventListener('change', showParts);
   showParts();
 
@@ -493,7 +505,7 @@ async function renderHalaqaForm(halaqa) {
     if (!name) return;
     let parts = $$('input[name="part"]:checked').map((c) => c.value);
     if (!parts.length) parts = ['new'];
-    const saved = await store.saveHalaqa({ ...(halaqa || {}), name, nameAr: $('#nameAr').value.trim(), program: $('#program').value, parts });
+    const saved = await store.saveHalaqa({ ...(halaqa || {}), name, nameAr: $('#nameAr').value.trim(), program: $('#program').value, parts, qaidaLessons: Math.max(1, Math.min(60, readNumber($('#qlessons').value) || 17)) });
     if (!isDemo()) await store.account.setHalaqaTeachers(saved.id, $$('input[name="teacher"]:checked').map((c) => c.value));
     location.hash = `#/h/${saved.id}`;
   });
@@ -982,6 +994,7 @@ async function renderStudent(id) {
       <div class="btn-row" style="margin-top:0;margin-bottom:12px">
         <a class="btn" href="#/h/${h.id}/record/${student.id}">🎙︎ ${t('record')}</a>
       </div>
+      ${progressPanel(sessions, h)}
       <section class="card">
         <strong>${t('names')}</strong>
         <div class="grid2">
@@ -1044,6 +1057,45 @@ async function renderStudent(id) {
   });
 }
 
+// ---------- Progress: juz map, khatm estimate, Qaida lessons ----------
+
+function monthYear(d) {
+  return d.toLocaleDateString(getLang() === 'ar' ? 'ar' : 'en-US', { month: 'long', year: 'numeric' });
+}
+
+function progressPanel(sessions, h) {
+  const today = todayISO();
+  if (h.program === 'qaida') {
+    const q = qaidaProgress(sessions, h.qaidaLessons || 17, today);
+    if (!q) return '';
+    return `
+      <section class="card">
+        <strong>${t('qaidaProgress')}</strong>
+        <div class="big-stat">${t('lessonOf').replace('{x}', q.lesson).replace('{n}', q.total)}</div>
+        <div class="bar"><span style="width:${q.percent.toFixed(1)}%"></span></div>
+        <div class="muted small" style="margin-top:8px">${q.finish ? `${t('expectedQaida')}: <strong>${monthYear(q.finish)}</strong> ${t('inshaAllah')}` : q.needMoreHistory ? t('estimateLaterQaida') : t('keepGoing')}</div>
+      </section>`;
+  }
+  const p = hifzProgress(sessions, today);
+  if (!p) return '';
+  const cells = p.juz.map((f, i) => {
+    const pct = Math.round(f * 100);
+    return `<div class="juz ${pct >= 100 ? 'done' : ''}" style="--p:${pct}%" title="${t('juz')} ${i + 1}: ${pct}%"><span>${i + 1}</span></div>`;
+  }).join('');
+  return `
+    <section class="card">
+      <strong>${t('memorization')}</strong>
+      <div class="big-stat">${t('pagesOf').replace('{x}', fmt(p.pages)).replace('{n}', QURAN.pages)} · ${fmt(p.percent)}%</div>
+      <div class="bar"><span style="width:${p.percent.toFixed(1)}%"></span></div>
+      <div class="muted small" style="margin-top:8px">
+        ${p.finish ? `${t('expectedKhatm')}: <strong>${monthYear(p.finish)}</strong> ${t('inshaAllah')}<br>${t('pace').replace('{x}', fmt(p.pagesPerWeek))}`
+          : p.needMoreHistory ? t('estimateLater') : t('keepGoing')}
+      </div>
+      <div class="label-row muted small">${t('juzMap')}</div>
+      <div class="juz-grid">${cells}</div>
+    </section>`;
+}
+
 // ---------- Parent page (read-only) ----------
 
 // The whole journey since the first session: when it started, how many sessions,
@@ -1082,10 +1134,11 @@ async function renderParent(token) {
     <header class="topbar"><img class="brand" src="icons/icon.svg" alt=""><h1>${t('appName')}</h1>
       <button class="icon-btn" id="lang">${getLang() === 'ar' ? 'EN' : 'ع'}</button></header>
     <main>
-      <h2>${t('progressOf')} ${esc(student.name)}</h2>
-      <div class="muted" style="margin-bottom:12px">${view.school ? `${esc(view.school)} · ` : ''}${esc(h.name)} · ${t(`prog_${h.program}`)}</div>
+      <h2>${t('progressOf')} ${esc(dn(student))}</h2>
+      <div class="muted" style="margin-bottom:12px">${view.school ? `${esc(view.school)} · ` : ''}${esc(dn(h))} · ${t(`prog_${h.program}`)}</div>
       ${won.length ? `<section class="card"><strong>🏆 ${t('awards')}</strong><div>${won.map((w) => `<span class="pill" style="margin:6px 4px 0 0">${w}</span>`).join('')}</div></section>` : ''}
       ${sessions.length ? progressSummary(sessions, h.program) : ''}
+      ${progressPanel(sessions, h)}
       ${homework ? `<section class="card"><strong>${t('homework')}</strong><div style="margin-top:4px">${describePart(homework, h.program)}</div></section>` : ''}
       <section class="card">
         <strong>${t('history')}</strong>

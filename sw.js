@@ -2,7 +2,7 @@
 //
 // Lesson 8 (Ghiras v146-147): RAISE VERSION WITH EVERY CHANGE.
 // A new VERSION makes the browser install the new files; app.js then reloads the page once.
-const VERSION = 'irtaqi-v1.4.1';
+const VERSION = 'irtaqi-v1.5.0';
 
 const FILES = [
   './',
@@ -12,6 +12,8 @@ const FILES = [
   'js/config.js',
   'js/i18n.js',
   'js/parser.js',
+  'js/progress.js',
+  'js/mushaf.js',
   'js/stats.js',
   'js/store.js',
   'js/store-local.js',

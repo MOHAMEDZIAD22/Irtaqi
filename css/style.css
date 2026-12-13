@@ -306,3 +306,20 @@ a { color: var(--primary); }
   .certificate { box-shadow: none; width: 100%; }
   @page { size: A4 landscape; margin: 6mm; }
 }
+
+/* ---- Progress: bar, juz map ---- */
+.big-stat { font-size: 20px; font-weight: 700; margin: 6px 0; }
+.bar { display: flex; height: 10px; border-radius: 999px; background: var(--primary-soft); overflow: hidden; }
+.bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--gold-bright), var(--gold)); border-radius: inherit; }
+[dir="rtl"] .bar span { background: linear-gradient(270deg, var(--gold-bright), var(--gold)); }
+.label-row { margin: 12px 0 6px; }
+.juz-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.juz {
+  aspect-ratio: 1;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: linear-gradient(to top, var(--gold-bright) var(--p), #fff var(--p));
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 700; color: var(--ink);
+}
+.juz.done { background: var(--primary); color: var(--gold-bright); border-color: var(--primary); }
