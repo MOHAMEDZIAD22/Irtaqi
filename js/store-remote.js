@@ -32,15 +32,28 @@ export async function currentUser() {
   return data.session?.user || null;
 }
 
+// Turn the server's English error codes into a key the app can translate.
+function authError(error) {
+  const m = (error.code || error.message || '').toLowerCase();
+  if (m.includes('not_confirmed') || m.includes('not confirmed')) return new Error('errNotConfirmed');
+  if (m.includes('invalid') && (m.includes('credential') || m.includes('login'))) return new Error('errBadLogin');
+  if (m.includes('rate') || m.includes('429')) return new Error('errRate');
+  if (m.includes('already') && m.includes('registered')) return new Error('errExists');
+  if (m.includes('not_authorized') || m.includes('not authorized')) return new Error('errEmailBlocked');
+  return new Error(error.message);
+}
+
 export async function signIn(email, password) {
-  check(await (await db()).auth.signInWithPassword({ email, password }));
+  const { error } = await (await db()).auth.signInWithPassword({ email, password });
+  if (error) throw authError(error);
 }
 
 export async function signUp(email, password, name) {
   const redirect = location.origin + location.pathname;
-  const data = check(await (await db()).auth.signUp({
+  const { data, error } = await (await db()).auth.signUp({
     email, password, options: { data: { name }, emailRedirectTo: redirect },
-  }));
+  });
+  if (error) throw authError(error);
   // If email confirmation is on, there is no session yet.
   return { needsConfirm: !data.session };
 }

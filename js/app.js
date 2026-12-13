@@ -220,7 +220,8 @@ function renderAuth(mode) {
       }
       render();
     } catch (err) {
-      toast(err.message, true);
+      // Known login problems have a clear message in the teacher's language.
+      toast(err.message.startsWith('err') ? t(err.message) : err.message, true);
       btn.disabled = false;
     }
   });
