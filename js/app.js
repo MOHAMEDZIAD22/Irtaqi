@@ -18,8 +18,8 @@ import { esc, todayISO, readNumber, dateToISO } from './util.js';
 import { SURAHS } from './surahs.js';
 import { parseTranscript } from './parser.js';
 import { voiceSupported, startListening } from './voice.js';
-import { leaderboard, sessionScore } from './stats.js';
-import { hifzProgress, qaidaProgress, pagesBetween, QURAN } from './progress.js';
+import { leaderboard, sessionScore, starsTotal, weeklyStars } from './stats.js';
+import { hifzProgress, qaidaProgress, pagesBetween, revisionDue, QURAN } from './progress.js';
 import { isDemo, setDemo, SUPABASE_URL } from './config.js';
 
 const hasOnline = () => Boolean(SUPABASE_URL);
@@ -200,6 +200,7 @@ async function render() {
   // that what it needs exists, and shows "Not found" instead of crashing.
   try {
     // Parents never need an account.
+    if (parts[0] === 'p' && parts[1] && parts[2] === 'cert') return await renderParentCertificate(parts[1], parts[3], parts[4], parts[5]);
     if (parts[0] === 'p' && parts[1] && parts[2] === 'report') return await renderParentReport(parts[1], parts[3] || todayISO().slice(0, 7));
     if (parts[0] === 'p' && parts[1]) return await renderParent(parts[1]);
 
@@ -239,6 +240,7 @@ async function render() {
     if (parts[0] === 's' && parts[1] && parts[2] === 'report') return await renderTeacherReport(parts[1], parts[3] || todayISO().slice(0, 7));
     if (parts[0] === 's' && parts[1]) return await renderStudent(parts[1]);
     if (parts[0] === 'cert' && parts[3]) return await renderCertificate(parts[1], parts[2], parts[3], parts[4]);
+    if (parts[0] === 'dashboard') return await renderDashboard();
     return renderNotFound();
   } catch (err) {
     console.error(err);
@@ -518,6 +520,7 @@ async function renderHome() {
       ${cards.join('') || `<div class="empty-state">${t('noHalaqat')}</div>`}
       <div class="btn-row">
         ${!school || school.role !== 'teacher' ? `<a class="btn" href="#/h/new">+ ${t('newHalaqa')}</a>` : ''}
+        ${(!school || school.role !== 'teacher') && halaqat.length ? `<a class="btn secondary" href="#/dashboard">📊 ${t('dashboard')}</a>` : ''}
         ${halaqat.length === 0 && isDemo() ? `<button class="btn secondary" id="sample">${t('loadSample')}</button>` : ''}
       </div>
     </main>`;
@@ -613,6 +616,10 @@ async function renderHalaqa(h) {
   const students = await store.listStudents(h.id);
   const sessions = await store.listSessionsForHalaqa(h.id);
   const lastOf = (id) => sessions.filter((s) => s.studentId === id).sort((a, b) => b.date.localeCompare(a.date))[0];
+  const seen = await store.lastSeen(students.map((x) => x.id)).catch(() => ({}));
+  const due = h.program === 'hifz'
+    ? students.map((st) => ({ st, d: revisionDue(sessions.filter((x) => x.studentId === st.id), todayISO()) })).filter((x) => x.d.length)
+    : [];
 
   const list = students
     .sort((a, b) => a.name.localeCompare(b.name))
@@ -624,6 +631,7 @@ async function renderHalaqa(h) {
           <a class="grow" href="#/s/${s.id}" style="color:inherit;text-decoration:none">
             <strong>${esc(dn(s))}</strong>
             <div class="muted small">${last ? `${t('lastSession')}: ${formatDate(last.date)}${score != null ? ` · ${fmt(score)}%` : ''}` : t('never')}</div>
+            ${seen[s.id] ? `<div class="muted small">👁 ${t('parentSaw')} ${formatDate(String(seen[s.id]).slice(0, 10))}</div>` : ''}
           </a>
           <a class="icon-btn" href="#/h/${h.id}/record/${s.id}" aria-label="${t('record')}">🎙︎</a>
         </div>`;
@@ -639,6 +647,10 @@ async function renderHalaqa(h) {
         <span class="grow"></span>
         <a class="btn secondary" href="#/h/${h.id}/edit">${t('edit')}</a>
       </div>
+      ${due.length ? `<section class="card"><strong>📚 ${t('needsReview')}</strong>
+        ${due.slice(0, 8).map((x) => `<div class="row session"><a class="grow" href="#/s/${x.st.id}">${esc(dn(x.st))}</a>
+          <span class="muted small">${x.d.slice(0, 3).map((v) => `${esc(surahName(v.surah))} (${t('daysAgo').replace('{n}', v.daysAgo)})`).join('، ')}</span></div>`).join('')}
+      </section>` : ''}
       ${list || `<div class="empty-state">${t('noStudents')}</div>`}
       <form class="card" id="add">
         <label for="sname">${t('addStudent')}</label>
@@ -869,6 +881,71 @@ async function renderRecord(h, preselectId) {
       $('#save').disabled = false;
     }
   });
+}
+
+// ---------- Review reminder ----------
+
+function revisionCard(sessions, h) {
+  if (h.program !== 'hifz') return '';
+  const due = revisionDue(sessions, todayISO()).slice(0, 6);
+  if (!due.length) return '';
+  return `
+    <section class="card">
+      <strong>📚 ${t('needsReview')}</strong>
+      <div class="muted small">${t('needsReviewHelp')}</div>
+      ${due.map((d) => `<div class="row session"><span class="grow">${esc(surahName(d.surah))}</span><span class="muted small">${t('daysAgo').replace('{n}', d.daysAgo)}</span></div>`).join('')}
+    </section>`;
+}
+
+// ---------- Director dashboard ----------
+
+async function renderDashboard() {
+  const school = isDemo() ? null : await store.account.currentSchool();
+  if (school && school.role === 'teacher') { toast(t('onlyManagers'), true); location.hash = '#/'; return; }
+  const today = todayISO();
+  const [y, m, d] = today.split('-').map(Number);
+  const weekStart = dateToISO(new Date(y, m - 1, d - 6));
+  const halaqat = await store.listHalaqat();
+  const rows = await Promise.all(halaqat.map(async (h) => {
+    const students = await store.listStudents(h.id);
+    const sessions = await store.listSessionsForHalaqa(h.id);
+    const att = await store.listAttendanceForHalaqa(h.id, weekStart);
+    const week = sessions.filter((s) => s.date >= weekStart && s.date <= today);
+    const scores = week.map(sessionScore).filter((x) => x != null);
+    const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
+    const came = att.filter((a) => a.status !== 'absent').length;
+    const rate = att.length ? (came / att.length) * 100 : null;
+    const last = sessions.reduce((mx, s) => (s.date > mx ? s.date : mx), '');
+    const since = last ? Math.round((Date.parse(today) - Date.parse(last)) / 864e5) : null;
+    // Students whose average this week fell 10+ points below the 3 weeks before.
+    const before = (sid) => sessions.filter((s) => s.studentId === sid && s.date < weekStart && Date.parse(s.date) >= Date.parse(weekStart) - 21 * 864e5);
+    const declining = students.filter((st) => {
+      const now = week.filter((s) => s.studentId === st.id).map(sessionScore).filter((x) => x != null);
+      const old = before(st.id).map(sessionScore).filter((x) => x != null);
+      if (!now.length || !old.length) return false;
+      return now.reduce((a, b) => a + b, 0) / now.length < old.reduce((a, b) => a + b, 0) / old.length - 10;
+    });
+    return { h, students, week, avg, rate, since, declining };
+  }));
+  const card = (r) => `
+    <a class="card" href="#/h/${r.h.id}" style="display:block">
+      <div class="row"><strong class="grow">${esc(dn(r.h))}</strong><span class="pill">${t(`prog_${r.h.program}`)}</span></div>
+      <div class="dash-grid">
+        <div><b>${r.students.length}</b><span>${t('students')}</span></div>
+        <div><b>${r.week.length}</b><span>${t('sessionsWeek')}</span></div>
+        <div><b>${r.rate != null ? `${Math.round(r.rate)}%` : '–'}</b><span>${t('attendanceRate')}</span></div>
+        <div><b>${r.avg != null ? `${fmt(r.avg)}%` : '–'}</b><span>${t('averageScore')}</span></div>
+      </div>
+      <div class="small ${r.since == null || r.since > 2 ? 'warn' : 'muted'}">${r.since == null ? t('noRecordsYet') : r.since === 0 ? t('recordedToday') : t('lastRecorded').replace('{n}', r.since)}</div>
+      ${r.declining.length ? `<div class="small warn">⚠︎ ${t('declining')}: ${r.declining.map((x) => esc(dn(x))).join('، ')}</div>` : ''}
+    </a>`;
+  const totalStudents = rows.reduce((a, r) => a + r.students.length, 0);
+  app.innerHTML = `
+    ${topbar(t('dashboard'), '#/')}
+    <main>
+      <div class="muted" style="margin-bottom:10px">${school ? esc(dn(school)) + ' · ' : ''}${halaqat.length} ${t('halaqat')} · ${totalStudents} ${t('students')} · ${t('lastSevenDays')}</div>
+      ${rows.map(card).join('') || `<div class="empty-state">${t('noHalaqat')}</div>`}
+    </main>`;
 }
 
 // ---------- Tests ----------
@@ -1116,6 +1193,12 @@ async function renderBoard(h, period) {
       </nav>
       ${awardCards(board, h, period === 'week' ? 'week' : 'today')}
       <p class="muted small">${t('awardsHow')}</p>
+      ${(() => {
+        const rows = weeklyStars(students, sessions, todayISO()).slice(0, 10);
+        return rows.length ? `<section class="card"><strong>⭐ ${t('starsWeek')}</strong>
+          ${rows.map((r, i) => `<div class="row session"><span class="grow">${i + 1}. ${esc(dn(r.student))}</span><strong>⭐ ${r.stars}</strong></div>`).join('')}
+          <div class="muted small" style="margin-top:6px">${t('starsHow')}</div></section>` : '';
+      })()}
     </main>`;
   $$('[data-share]').forEach((b) => b.addEventListener('click', () => {
     const st = students.find((x) => x.id === b.dataset.share);
@@ -1126,15 +1209,48 @@ async function renderBoard(h, period) {
 // ---------- Certificate (print or save as PDF) ----------
 
 const AWARD_KEYS = ['bestOverall', 'bestRecitation', 'bestAkhlaq', 'mostImproved'];
+const CERT_KINDS = [...AWARD_KEYS, 'juz', 'qaidaDone'];
 
-async function renderCertificate(studentId, awardKey, period, langArg) {
+// Certificate kinds:
+//   weekly awards: awardKey = bestOverall | bestRecitation | bestAkhlaq | mostImproved, param = week | today
+//   juz completed: awardKey = juz, param = the juz number (1..30)
+//   Qaida finished: awardKey = qaidaDone
+async function renderCertificate(studentId, awardKey, param, langArg) {
   const student = await store.getStudent(studentId);
-  if (!student || !AWARD_KEYS.includes(awardKey)) return renderNotFound();
+  if (!student || !CERT_KINDS.includes(awardKey)) return renderNotFound();
   const h = await store.getHalaqa(student.halaqaId);
   if (!h) return renderNotFound();
   const school = isDemo() ? null : await store.account.currentSchool();
-  // Written in the parent's language unless the teacher switches it.
   const lang = langArg === 'ar' || langArg === 'en' ? langArg : (student.parentLang || 'en');
+  const back = awardKey === 'juz' || awardKey === 'qaidaDone' ? `#/s/${student.id}` : `#/h/${h.id}/board/${param}`;
+  drawCertificate({
+    student, h, school, awardKey, param, lang, back,
+    switchHref: `#/cert/${student.id}/${awardKey}/${param}/${lang === 'ar' ? 'en' : 'ar'}`,
+    namesHref: `#/s/${student.id}`,
+    parentLink: `${parentUrl(student)}/cert/${awardKey}/${param}`,
+  });
+}
+
+// Parents open juz / Qaida certificates from their child's page (only ones really earned).
+async function renderParentCertificate(token, awardKey, param, langArg) {
+  const view = await store.getParentView(token);
+  if (!view) return renderNotFound();
+  const { student, halaqa: h, sessions } = view;
+  const earned = awardKey === 'juz'
+    ? (hifzProgress(sessions, todayISO())?.juz[Number(param) - 1] ?? 0) >= 1
+    : awardKey === 'qaidaDone'
+      ? (qaidaProgress(sessions, h.qaidaLessons || 17, todayISO())?.lesson ?? 0) >= (h.qaidaLessons || 17)
+      : (view.awards || []).includes(awardKey);
+  if (!earned) return renderNotFound();
+  const lang = langArg === 'ar' || langArg === 'en' ? langArg : getLang();
+  drawCertificate({
+    student: { ...student, id: token }, h, school: view.school ? { name: view.school, nameAr: '' } : null,
+    awardKey, param, lang, back: `#/p/${token}`, forParent: true,
+    switchHref: `#/p/${token}/cert/${awardKey}/${param}/${lang === 'ar' ? 'en' : 'ar'}`,
+  });
+}
+
+function drawCertificate({ student, h, school, awardKey, param, lang, back, switchHref, namesHref, parentLink, forParent }) {
   const L = (k) => tIn(lang, k);
   const end = new Date();
   const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - 6);
@@ -1144,39 +1260,44 @@ async function renderCertificate(studentId, awardKey, period, langArg) {
   const stName = lang === 'ar' && student.nameAr ? student.nameAr : student.name;
   const hName = lang === 'ar' && h.nameAr ? h.nameAr : h.name;
   const scName = school ? (lang === 'ar' && school.nameAr ? school.nameAr : school.name) : '';
-  const missingAr = lang === 'ar' && (!student.nameAr || !h.nameAr || (school && !school.nameAr));
+  const missingAr = !forParent && lang === 'ar' && (!student.nameAr || !h.nameAr || (school && !school.nameAr));
   const fmtD = (d) => d.toLocaleDateString(loc, { day: 'numeric', month: 'long', year: 'numeric' });
   let hijri = '';
   try {
     hijri = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-ca-islamic-umalqura-nu-arab' : 'en-US-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).format(end);
   } catch { /* older browsers: no Hijri date */ }
-  const when = period === 'week' ? `${L('certWeek')} ${fmtD(start)} – ${fmtD(end)}` : fmtD(end);
-  // Avoid "Halaqa Halaqa Al-Fajr" when the name already says it.
+  const weekly = !['juz', 'qaidaDone'].includes(awardKey);
+  const when = weekly && param === 'week' ? `${L('certWeek')} ${fmtD(start)} – ${fmtD(end)}` : fmtD(end);
   const hasWord = hName.toLowerCase().includes(L('certInHalaqa').toLowerCase());
   const place = `${hasWord ? '' : `${L('certInHalaqa')} `}${esc(hName)}${scName ? ` · ${esc(scName)}` : ''}`;
   const q = lang === 'ar' ? ['«', '»'] : ['“', '”'];
-  // Serial number: the date + 4 digits made from the student id.
+  const title = weekly ? L('certTitle') : L('certDoneTitle');
+  const forLine = weekly ? L('certFor') : L('certDoneFor');
+  const what = awardKey === 'juz' ? `${L('juz')} ${digits(param)}` : awardKey === 'qaidaDone' ? L('prog_qaida') : L(awardKey);
   let hash = 0;
-  for (const ch of student.id) hash = (hash * 31 + ch.charCodeAt(0)) % 10000;
+  for (const ch of String(student.id)) hash = (hash * 31 + ch.charCodeAt(0)) % 10000;
   const serial = `${L('certNo')} ${digits(`${dateToISO(end).replace(/-/g, '')}-${String(hash).padStart(4, '0')}`)}`;
 
   app.innerHTML = `
-    <div class="no-print">${topbar(t('certificate'), `#/h/${h.id}/board/${period}`)}</div>
+    <div class="no-print">${forParent
+      ? `<header class="topbar"><a class="icon-btn" href="${back}" aria-label="${t('back')}">${getLang() === 'ar' ? '→' : '←'}</a><img class="brand" src="icons/icon.svg" alt=""><h1>${t('certificate')}</h1></header>`
+      : topbar(t('certificate'), back)}</div>
     <main class="cert-page">
       <div class="btn-row no-print" style="margin-top:0;margin-bottom:12px">
         <button class="btn" id="print">${t('printCert')}</button>
-        <a class="btn secondary" href="#/cert/${student.id}/${awardKey}/${period}/${lang === 'ar' ? 'en' : 'ar'}">${lang === 'ar' ? 'English' : 'العربية'}</a>
+        <a class="btn secondary" href="${switchHref}">${lang === 'ar' ? 'English' : 'العربية'}</a>
+        ${parentLink ? `<button class="btn secondary" id="sendCert">${t('sendShort')}</button>` : ''}
       </div>
       <div class="no-print muted small" style="margin-bottom:10px">${t('certTip')}</div>
-      ${missingAr ? `<div class="no-print card small" style="background:var(--gold-soft)">${t('certNeedArabic')} <a href="#/s/${student.id}">${t('editNames')}</a></div>` : ''}
+      ${missingAr && namesHref ? `<div class="no-print card small" style="background:var(--gold-soft)">${t('certNeedArabic')} <a href="${namesHref}">${t('editNames')}</a></div>` : ''}
       <div class="certificate" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" lang="${lang}">
         ${CERT_FRAME}
         <div class="cert-body">
           <div class="cert-basmala">${L('certBasmala')}</div>
-          <div class="cert-title">${L('certTitle')}</div>
+          <div class="cert-title">${title}</div>
           <div class="cert-line">${L('certPresented')}</div>
           <div class="cert-name">${esc(stName)}</div>
-          <div class="cert-line">${L('certFor')} <span class="cert-award">${q[0]}${L(awardKey)}${q[1]}</span></div>
+          <div class="cert-line">${forLine} <span class="cert-award">${q[0]}${what}${q[1]}</span></div>
           <div class="cert-line">${place}</div>
           <div class="cert-line small">${when}</div>
           <div class="cert-quote">${L('certHadith')}</div>
@@ -1191,6 +1312,13 @@ async function renderCertificate(studentId, awardKey, period, langArg) {
       </div>
     </main>`;
   $('#print').addEventListener('click', () => window.print());
+  $('#sendCert')?.addEventListener('click', () => {
+    const pl = student.parentLang || 'en';
+    const nm = pl === 'ar' && student.nameAr ? student.nameAr : student.name;
+    const msg = (weekly ? tIn(pl, 'shareAwardWeek').replace('{award}', tIn(pl, awardKey)).replace('{halaqa}', pl === 'ar' && h.nameAr ? h.nameAr : h.name)
+      : tIn(pl, 'shareDone').replace('{what}', awardKey === 'juz' ? `${tIn(pl, 'juz')} ${param}` : tIn(pl, 'prog_qaida'))).replace('{name}', nm);
+    window.open(`https://wa.me/?text=${encodeURIComponent(`${msg}\n${tIn(pl, 'certificate')}: ${parentLink}`)}`, '_blank');
+  });
 }
 
 // The ornamental frame: a dark band filled with eight-point Islamic stars,
@@ -1291,7 +1419,8 @@ async function renderStudent(id) {
         <a class="btn" href="#/h/${h.id}/record/${student.id}">🎙︎ ${t('record')}</a>
         <a class="btn secondary" href="#/s/${student.id}/report">📄 ${t('monthlyReport')}</a>
       </div>
-      ${progressPanel(sessions, h)}
+      ${progressPanel(sessions, h, `#/cert/${student.id}`)}
+      ${revisionCard(sessions, h)}
       ${testsCard(sessions)}
       ${attendanceSummary(await store.listAttendanceForStudent(student.id))}
       <section class="card">
@@ -1362,7 +1491,7 @@ function monthYear(d) {
   return d.toLocaleDateString(getLang() === 'ar' ? 'ar' : 'en-US', { month: 'long', year: 'numeric' });
 }
 
-function progressPanel(sessions, h) {
+function progressPanel(sessions, h, certBase) {
   const today = todayISO();
   if (h.program === 'qaida') {
     const q = qaidaProgress(sessions, h.qaidaLessons || 17, today);
@@ -1372,6 +1501,7 @@ function progressPanel(sessions, h) {
         <strong>${t('qaidaProgress')}</strong>
         <div class="big-stat">${t('lessonOf').replace('{x}', q.lesson).replace('{n}', q.total)}</div>
         <div class="bar"><span style="width:${q.percent.toFixed(1)}%"></span></div>
+        ${q.lesson >= q.total && certBase ? `<div class="btn-row"><a class="btn secondary" href="${certBase}/qaidaDone/x">🎓 ${t('qaidaDoneCert')}</a></div>` : ''}
         <div class="muted small" style="margin-top:8px">${q.finish ? `${t('expectedQaida')}: <strong>${monthYear(q.finish)}</strong> ${t('inshaAllah')}` : q.needMoreHistory ? t('estimateLaterQaida') : t('keepGoing')}</div>
       </section>`;
   }
@@ -1379,7 +1509,10 @@ function progressPanel(sessions, h) {
   if (!p) return '';
   const cells = p.juz.map((f, i) => {
     const pct = Math.round(f * 100);
-    return `<div class="juz ${pct >= 100 ? 'done' : ''}" style="--p:${pct}%" title="${t('juz')} ${i + 1}: ${pct}%"><span>${i + 1}</span></div>`;
+    const cell = `<span>${i + 1}</span>`;
+    return pct >= 100 && certBase
+      ? `<a class="juz done" href="${certBase}/juz/${i + 1}" title="${t('juzDoneCert')} ${i + 1}">${cell}<small>🎓</small></a>`
+      : `<div class="juz ${pct >= 100 ? 'done' : ''}" style="--p:${pct}%" title="${t('juz')} ${i + 1}: ${pct}%">${cell}</div>`;
   }).join('');
   return `
     <section class="card">
@@ -1392,6 +1525,7 @@ function progressPanel(sessions, h) {
       </div>
       <div class="label-row muted small">${t('juzMap')}</div>
       <div class="juz-grid">${cells}</div>
+      ${p.juz.some((f) => f >= 1) && certBase ? `<div class="muted small" style="margin-top:8px">🎓 ${t('juzCertHint')}</div>` : ''}
     </section>`;
 }
 
@@ -1414,7 +1548,8 @@ function progressSummary(sessions, program) {
   return `
     <section style="margin-bottom:12px">
       <div class="muted small" style="margin-bottom:6px">${t('since')} ${formatDate(first)}</div>
-      <div class="awards" style="grid-template-columns:1fr 1fr 1fr">
+      <div class="awards" style="grid-template-columns:repeat(4,1fr)">
+        ${stat(`⭐ ${starsTotal(sessions)}`, t('stars'))}
         ${stat(sessions.length, t('sessionsCount'))}
         ${stat(avg != null ? `${fmt(avg)}%` : '–', t('averageScore'))}
         ${stat(covered.size, program === 'qaida' ? t('lessonsCovered') : t('surahsCovered'))}
@@ -1439,7 +1574,7 @@ async function renderParent(token) {
       ${won.length ? `<section class="card"><strong>🏆 ${t('awards')}</strong><div>${won.map((w) => `<span class="pill" style="margin:6px 4px 0 0">${w}</span>`).join('')}</div></section>` : ''}
       ${sessions.length ? progressSummary(sessions, h.program) : ''}
       <div class="btn-row" style="margin-top:0;margin-bottom:12px"><a class="btn secondary" href="#/p/${token}/report">📄 ${t('monthlyReport')}</a></div>
-      ${progressPanel(sessions, h)}
+      ${progressPanel(sessions, h, `#/p/${token}/cert`)}
       ${testsCard(sessions)}
       ${attendanceSummary(view.attendance || [])}
       ${homework ? `<section class="card"><strong>${t('homework')}</strong><div style="margin-top:4px">${describePart(homework, h.program)}</div></section>` : ''}
@@ -1447,8 +1582,17 @@ async function renderParent(token) {
         <strong>${t('history')}</strong>
         ${sessions.length ? historyList(sessions, h.program, { canDelete: false }) : `<div class="muted">${t('never')}</div>`}
       </section>
+      <div class="btn-row" style="justify-content:center"><button class="btn" id="ack">${localStorage.getItem(`irtaqi.ack.${token}`) === todayISO() ? `✓ ${t('ackDone')}` : `✓ ${t('ackButton')}`}</button></div>
       <p class="muted small" style="text-align:center">${t('readOnly')}</p>
     </main>`;
+  $('#ack').addEventListener('click', async () => {
+    try {
+      await store.parentAck(token);
+      localStorage.setItem(`irtaqi.ack.${token}`, todayISO());
+      $('#ack').textContent = `✓ ${t('ackDone')}`;
+      toast(t('ackThanks'));
+    } catch (e) { toast(e.message, true); }
+  });
   $('#lang').addEventListener('click', () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); render(); });
 }
 

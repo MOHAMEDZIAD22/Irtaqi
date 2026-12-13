@@ -319,3 +319,25 @@ alter table halaqat add column qaida_lessons smallint not null default 17 check 
 -- Added later by migration_006 (parent_view with attendance) and migration_007:
 alter table sessions add column kind text not null default 'lesson' check (kind in ('lesson', 'test'));
 alter table sessions add column test_title text;
+
+-- Added later by migration_008_parent_seen.sql
+create table parent_seen (
+  id uuid primary key default gen_random_uuid(),
+  student_id uuid not null references students (id) on delete cascade,
+  seen_at timestamptz not null default now()
+);
+create index on parent_seen (student_id, seen_at desc);
+alter table parent_seen enable row level security;
+
+create policy "teachers see when parents confirmed" on parent_seen
+  for select using (exists (select 1 from students st where st.id = parent_seen.student_id and teaches(st.halaqa_id)));
+
+create function parent_ack(token text) returns timestamptz
+language sql security definer set search_path = public as $$
+  insert into parent_seen (student_id)
+  select id from students where parent_token = token
+  returning seen_at;
+$$;
+
+revoke execute on function parent_ack(text) from public;
+grant execute on function parent_ack(text) to anon, authenticated;

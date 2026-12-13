@@ -125,3 +125,18 @@ export function qaidaProgress(sessions, totalLessons, today) {
 }
 
 export const QURAN = { pages: TOTAL_PAGES, ayahs: TOTAL_AYAHS };
+
+// Surahs the student memorized but has not recited for a while (oldest first).
+// Used for the "Needs review" reminder. days = how long before a surah is "due".
+export function revisionDue(sessions, today, days = 21) {
+  const last = new Map(); // surah -> last date recited in any memorization part
+  for (const s of sessions) {
+    for (const p of s.parts || []) {
+      if (!MEMO_PARTS.has(p.part) || !p.surah) continue;
+      if (!last.has(p.surah) || last.get(p.surah) < s.date) last.set(p.surah, s.date);
+    }
+  }
+  return [...last].map(([surah, date]) => ({ surah, date, daysAgo: daysBetween(date, today) }))
+    .filter((x) => x.daysAgo >= days)
+    .sort((a, b) => b.daysAgo - a.daysAgo);
+}

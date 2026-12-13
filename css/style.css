@@ -342,3 +342,11 @@ a { color: var(--primary); }
 .install-card { border-color: var(--gold-bright); background: var(--gold-soft); }
 .install-steps { margin: 8px 0 0; padding-inline-start: 20px; }
 .install-steps li { margin: 4px 0; }
+
+/* ---- Completed juz, dashboard ---- */
+a.juz { text-decoration: none; flex-direction: column; gap: 0; }
+a.juz small { font-size: 10px; line-height: 1; }
+.dash-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 6px; text-align: center; }
+.dash-grid b { display: block; font-size: 18px; }
+.dash-grid span { font-size: 12px; color: var(--muted); }
+.warn { color: #9a5b00; font-weight: 600; }

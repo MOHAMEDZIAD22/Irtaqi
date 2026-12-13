@@ -45,3 +45,24 @@ export function leaderboard(students, sessions, period, today) {
     improved: top(rows.filter((r) => r.improvement != null && r.improvement > 0), 'improvement'),
   };
 }
+
+// Stars motivate the young ones. Per session: 90%+ = 3 stars, 80%+ = 2, 70%+ = 1,
+// and +1 for perfect akhlaq (10/10).
+export function sessionStars(session) {
+  const sc = sessionScore(session);
+  let n = sc == null ? 0 : sc >= 90 ? 3 : sc >= 80 ? 2 : sc >= 70 ? 1 : 0;
+  if (session.akhlaq === 10) n += 1;
+  return n;
+}
+
+export function starsTotal(sessions) {
+  return sessions.reduce((sum, s) => sum + sessionStars(s), 0);
+}
+
+// Stars per student in the last 7 days, most first.
+export function weeklyStars(students, sessions, today) {
+  return students.map((st) => ({
+    student: st,
+    stars: starsTotal(sessions.filter((s) => s.studentId === st.id && daysBetween(s.date, today) >= 0 && daysBetween(s.date, today) < 7)),
+  })).filter((r) => r.stars > 0).sort((a, b) => b.stars - a.stars);
+}

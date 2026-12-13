@@ -8,7 +8,7 @@ import { newId, newToken, todayISO, dateToISO } from './util.js';
 const KEY = 'irtaqi.data.v1';
 
 function emptyData() {
-  return { version: 1, halaqat: [], students: [], sessions: [], attendance: [] };
+  return { version: 1, halaqat: [], students: [], sessions: [], attendance: [], parentSeen: [] };
 }
 
 function load() {
@@ -163,6 +163,30 @@ export async function listAttendanceForStudent(studentId) {
     .map(({ date, status }) => ({ date, status }));
 }
 
+export async function listAttendanceForHalaqa(halaqaId, fromDate) {
+  const data = load();
+  const ids = new Set(data.students.filter((s) => s.halaqaId === halaqaId).map((s) => s.id));
+  return data.attendance.filter((a) => ids.has(a.studentId) && a.date >= fromDate);
+}
+
+export async function parentAck(token) {
+  const data = load();
+  const st = data.students.find((s) => s.parentToken === token);
+  if (!st) return null;
+  const at = new Date().toISOString();
+  data.parentSeen.push({ studentId: st.id, seenAt: at });
+  persist(data);
+  return at;
+}
+
+export async function lastSeen(studentIds) {
+  const map = {};
+  for (const r of [...load().parentSeen].sort((a, b) => b.seenAt.localeCompare(a.seenAt))) {
+    if (studentIds.includes(r.studentId) && !map[r.studentId]) map[r.studentId] = r.seenAt;
+  }
+  return map;
+}
+
 export const pendingCount = () => 0;
 export async function flushOutbox() { return 0; }
 
@@ -188,6 +212,7 @@ export async function resetAll() {
 
 export async function loadSample() {
   const data = load();
+  data.attendance ||= [];
   const h = { id: newId(), name: 'Halaqa Al-Fajr', nameAr: 'حلقة الفجر', program: 'hifz', parts: ['new', 'near', 'far'], createdAt: Date.now() };
   const q = { id: newId(), name: 'Noorani Kids', nameAr: 'القاعدة النورانية للصغار', program: 'qaida', parts: ['main'], qaidaLessons: 17, createdAt: Date.now() };
   data.halaqat.push(h, q);
@@ -233,6 +258,21 @@ export async function loadSample() {
         next: { lesson: 3 + Math.floor((22 - back) / 4), page: 7 + (20 - back) },
       });
     });
+  }
+  // Ahmad already knows Juz Amma (recited 25 days ago): shows a completed juz,
+  // its certificate, and the "needs review" reminder.
+  const ahmad = students[0];
+  const old = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 25);
+  const { SURAHS } = await import('./surahs.js');
+  data.sessions.push({
+    id: newId(), studentId: ahmad.id, halaqaId: h.id, date: dateToISO(old), createdAt: String(old.getTime()),
+    akhlaq: 10, notes: '', source: 'text', kind: 'test', testTitle: 'Juz Amma test',
+    parts: SURAHS.filter(([n]) => n >= 78).map(([n, , , c]) => ({ part: 'far', surah: n, fromAyah: 1, toAyah: c, score: 95 })),
+  });
+  // Attendance for the last 7 days (Omar missed two days).
+  for (let back = 0; back < 7; back++) {
+    const d = dateToISO(new Date(today.getFullYear(), today.getMonth(), today.getDate() - back));
+    students.forEach((st) => data.attendance.push({ studentId: st.id, date: d, status: st.name === 'Omar' && back % 3 === 1 ? 'absent' : 'present' }));
   }
   persist(data);
 }

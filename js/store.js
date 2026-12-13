@@ -28,6 +28,9 @@ export const listAttendance = call('listAttendance');
 export const setAttendance = call('setAttendance');
 export const clearAttendance = call('clearAttendance');
 export const listAttendanceForStudent = call('listAttendanceForStudent');
+export const listAttendanceForHalaqa = call('listAttendanceForHalaqa');
+export const parentAck = call('parentAck');
+export const lastSeen = call('lastSeen');
 export const pendingCount = (...a) => impl().pendingCount(...a);
 export const flushOutbox = call('flushOutbox');
 

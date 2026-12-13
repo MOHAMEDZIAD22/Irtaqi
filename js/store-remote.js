@@ -374,6 +374,30 @@ export async function listAttendanceForStudent(studentId) {
     .from('attendance').select('date, status').eq('student_id', studentId).order('date', { ascending: false })));
 }
 
+export async function listAttendanceForHalaqa(halaqaId, fromDate) {
+  const students = await listStudents(halaqaId);
+  if (!students.length) return [];
+  const rows = await cachedRead(`att.h.${halaqaId}.${fromDate}`, async () => check(await (await db())
+    .from('attendance').select('student_id, date, status').gte('date', fromDate).in('student_id', students.map((x) => x.id))));
+  return rows.map((r) => ({ studentId: r.student_id, date: r.date, status: r.status }));
+}
+
+// ---------- "I have seen it" from parents ----------
+
+export async function parentAck(token) {
+  return check(await (await db()).rpc('parent_ack', { token }));
+}
+
+// Latest confirmation per student: { studentId: '2026-12-13T...' }
+export async function lastSeen(studentIds) {
+  if (!studentIds.length) return {};
+  const rows = await cachedRead(`seen.${studentIds.join(',').slice(0, 80)}`, async () => check(await (await db())
+    .from('parent_seen').select('student_id, seen_at').in('student_id', studentIds).order('seen_at', { ascending: false })));
+  const map = {};
+  for (const r of rows) if (!map[r.student_id]) map[r.student_id] = r.seen_at;
+  return map;
+}
+
 // ---------- Parents (no account) ----------
 
 export async function getParentView(token) {
