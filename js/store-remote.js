@@ -268,6 +268,16 @@ export async function schoolTeachers(schoolId) {
   return rows.filter((r) => r.teachers).map((r) => ({ id: r.teachers.id, name: r.teachers.name, role: r.role }));
 }
 
+// Change a member's role (teacher / admin / owner). The database decides who may:
+// owners and admins manage members, and only an owner can make or change an owner.
+export async function setMemberRole(schoolId, teacherId, role) {
+  if (!['teacher', 'admin', 'owner'].includes(role)) throw new Error('errGeneric');
+  const rows = check(await (await db()).from('school_members').update({ role })
+    .eq('school_id', schoolId).eq('teacher_id', teacherId).select());
+  if (!rows.length) throw new Error('errNotAllowed');
+  return rows[0];
+}
+
 export async function halaqaTeacherIds(halaqaId) {
   const rows = check(await (await db()).from('halaqa_teachers').select('teacher_id').eq('halaqa_id', halaqaId));
   return rows.map((r) => r.teacher_id);
