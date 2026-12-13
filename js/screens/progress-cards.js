@@ -71,7 +71,7 @@ export function historyList(sessions, program, { canDelete }) {
       </div>
       <ul>
         ${(s.parts || []).map((p) => `<li>${p.part !== 'main' ? `<strong>${partLabel(p.part)}:</strong> ` : ''}${describePart(p, program)}</li>`).join('')}
-        ${s.next ? `<li class="muted"><strong>${t('nextTime')}:</strong> ${describePart(s.next, program)}</li>` : ''}
+        ${s.next ? `<li class="muted next-line"><strong>${t('nextTime')}:</strong> ${describePart(s.next, program)}</li>` : ''}
       </ul>
       ${s.notes ? `<div class="muted small">${esc(s.notes)}</div>` : ''}
     </div>`).join('');

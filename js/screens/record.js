@@ -28,21 +28,28 @@ export function numField(key, label, scope) {
   return `<div><label for="${fid(scope, key)}">${label}</label><input type="text" inputmode="numeric" id="${fid(scope, key)}" data-scope="${scope}" data-key="${key}"></div>`;
 }
 
-export function partFields(program, scope) {
+// main: the new memorization (mistakes shown, the teacher counts them while listening).
+// Review parts usually need only surah + grade, so their mistakes are folded.
+export function partFields(program, scope, { main = false } = {}) {
   if (program === 'qaida') {
     return `<div class="grid3">${numField('lesson', t('lesson'), scope)}${numField('page', t('page'), scope)}${numField('score', t('score'), scope)}</div>`;
   }
   const topic = program === 'tajweed'
     ? `<label for="${fid(scope, 'topic')}">${t('topic')}</label><input type="text" id="${fid(scope, 'topic')}" data-scope="${scope}" data-key="topic" autocomplete="off">` : '';
+  const mistakes = `${program === 'hifz' ? numField('mistakesHifz', t('mistakesHifz'), scope) : ''}${numField('mistakesTajweed', t('mistakesTajweed'), scope)}`;
   return `
     ${topic}
     <label for="${fid(scope, 'surah')}">${t('surah')}</label>
     <select id="${fid(scope, 'surah')}" data-scope="${scope}" data-key="surah">${surahOptions()}</select>
+    ${main ? `
+    <div class="grid2">${numField('fromAyah', t('fromAyah'), scope)}${numField('toAyah', t('toAyah'), scope)}</div>
+    <div class="${program === 'hifz' ? 'grid3' : 'grid2'}">${mistakes}${numField('score', t('score'), scope)}</div>
+    <div class="muted small score-hint" data-hint="${scope}" hidden>${t('scoreFromMistakes')}</div>` : `
     <div class="grid3">${numField('fromAyah', t('fromAyah'), scope)}${numField('toAyah', t('toAyah'), scope)}${numField('score', t('score'), scope)}</div>
-    <div class="grid2">
-      ${program === 'hifz' ? numField('mistakesHifz', t('mistakesHifz'), scope) : '<div></div>'}
-      ${numField('mistakesTajweed', t('mistakesTajweed'), scope)}
-    </div>`;
+    <details class="mini-fold"><summary>${t('mistakesOptional')}</summary>
+      <div class="grid2">${mistakes}</div>
+      <div class="muted small score-hint" data-hint="${scope}" hidden>${t('scoreFromMistakes')}</div>
+    </details>`}`;
 }
 
 export function nextFields(program) {
@@ -63,54 +70,149 @@ export async function renderRecord(h, preselectId) {
     ${topbar(dn(h), `#/h/${h.id}`)}
     <main>
       ${halaqaTabs(h, 'record')}
-      <section class="card voice">
-        <button class="mic" id="mic" aria-label="${t('tapToSpeak')}">${MIC_ICON}</button>
-        <div id="micHint" class="muted" style="margin-top:10px">${voiceSupported() ? t('tapToSpeak') : t('voiceNotSupported')}</div>
-        <div class="voice-lang" role="group">
-          <button data-vl="en" class="${voiceLang === 'en' ? 'active' : ''}">English</button>
-          <button data-vl="ar" class="${voiceLang === 'ar' ? 'active' : ''}">عربي</button>
+      <section class="card voice compact">
+        <div class="voice-row">
+          <button class="mic" id="mic" type="button" aria-label="${t('tapToSpeak')}">${MIC_ICON}</button>
+          <div class="grow">
+            <div id="micHint">${voiceSupported() ? t('tapToSpeak') : t('voiceNotSupported')}</div>
+            <div class="voice-lang" role="group">
+              <button type="button" data-vl="en" class="${voiceLang === 'en' ? 'active' : ''}">English</button>
+              <button type="button" data-vl="ar" class="${voiceLang === 'ar' ? 'active' : ''}">عربي</button>
+            </div>
+          </div>
         </div>
         <div class="transcript" id="transcript"></div>
-        <div class="muted small" style="margin-top:8px">${h.program === 'qaida' ? t('voiceExampleQaida') : t('voiceExample')}</div>
+        <details class="mini-fold"><summary>${t('voiceHowTo')}</summary>
+          <div class="muted small">${h.program === 'qaida' ? t('voiceExampleQaida') : t('voiceExample')}</div>
+        </details>
       </section>
 
-      <h3>${t('typeInstead')}</h3>
       <form class="card" id="form">
-        <div class="grid2">
-          <div>
-            <label for="student">${t('student')}</label>
-            <select id="student">
-              <option value="">${t('chooseStudent')}</option>
-              ${students.map((s) => `<option value="${s.id}" ${s.id === preselectId ? 'selected' : ''}>${esc(dn(s))}</option>`).join('')}
-            </select>
-          </div>
-          <div><label for="date">${t('date')}</label><input type="date" id="date" value="${todayISO()}"></div>
-        </div>
+        <label for="student">${t('student')}</label>
+        <select id="student" class="big-select">
+          <option value="">${t('chooseStudent')}</option>
+          ${students.map((s) => `<option value="${s.id}" ${s.id === preselectId ? 'selected' : ''}>${esc(dn(s))}</option>`).join('')}
+        </select>
         <div class="muted small prefill-hint" id="prefillHint" hidden>↺ ${t('prefilledHint')}</div>
 
-        ${h.parts.map((p) => `
+        ${h.parts.map((p, i) => (i === 0 ? `
           <div class="part-box">
             ${h.parts.length > 1 || h.program === 'hifz' ? `<div class="part-title">${partLabel(p)}</div>` : ''}
+            ${partFields(h.program, `part:${p}`, { main: true })}
+          </div>` : `
+          <details class="part-box part-fold">
+            <summary class="part-title">+ ${partLabel(p)}</summary>
             ${partFields(h.program, `part:${p}`)}
-          </div>`).join('')}
+          </details>`)).join('')}
 
         <div class="grid2">${numField('akhlaq', t('akhlaq'), 'session')}<div></div></div>
+        <div class="muted small" style="margin-top:-6px">${t('akhlaqDefault')}</div>
 
-        <div class="part-box">
-          <div class="part-title">${t('nextTime')}</div>
+        <details class="part-box part-fold">
+          <summary class="part-title">+ ${t('nextTime')}</summary>
           ${nextFields(h.program)}
-        </div>
+        </details>
 
-        <label class="check"><input type="checkbox" id="isTest"> ${t('thisIsTest')}</label>
-        <input type="text" id="testTitle" placeholder="${t('testTitlePh')}" autocomplete="off" hidden>
-        <label for="notes">${t('notes')}</label>
-        <textarea id="notes"></textarea>
+        <details class="part-box part-fold">
+          <summary class="part-title">+ ${t('moreOptions')}</summary>
+          <label for="date">${t('date')}</label><input type="date" id="date" value="${todayISO()}">
+          <label class="check"><input type="checkbox" id="isTest"> ${t('thisIsTest')}</label>
+          <input type="text" id="testTitle" placeholder="${t('testTitlePh')}" autocomplete="off" hidden>
+          <label for="notes">${t('notes')}</label>
+          <textarea id="notes"></textarea>
+        </details>
 
         <div class="btn-row"><button class="btn block" type="submit" id="save">${t('save')}</button></div>
       </form>
     </main>`;
 
   let lastSource = 'text';
+
+  // Most students get full akhlaq: start at 10, the teacher lowers it when needed.
+  const AKHLAQ_DEFAULT = 10;
+  const akhlaqEl = $('[data-scope="session"][data-key="akhlaq"]');
+  akhlaqEl.value = String(AKHLAQ_DEFAULT);
+
+  // ----- Who already recited today (✓ in the list, and "next student" after saving) -----
+  const today = todayISO();
+  const doneToday = new Set((await store.listSessionsForHalaqa(h.id).catch(() => []))
+    .filter((x) => x.date === today).map((x) => x.studentId));
+  function markOptions() {
+    for (const o of $('#student').options) {
+      const st = students.find((x) => x.id === o.value);
+      if (st) o.textContent = `${doneToday.has(st.id) ? '✓ ' : ''}${dn(st)}`;
+    }
+  }
+  markOptions();
+  // The next student in the list who has not recited today (or '' when everyone has).
+  function nextStudent(afterId) {
+    const ids = students.map((x) => x.id);
+    const i = ids.indexOf(afterId);
+    for (let k = 1; k <= ids.length; k++) {
+      const id = ids[(i + k) % ids.length];
+      if (!doneToday.has(id)) return id;
+    }
+    return '';
+  }
+
+  // ----- Grade from mistakes -----
+  // The teacher counts mistakes while listening; the grade fills itself in:
+  // 100 − 5 for each memorization mistake − 2 for each tajweed mistake (never below 0).
+  // A grade the teacher types is never overwritten.
+  const PENALTY_HIFZ = 5;
+  const PENALTY_TAJWEED = 2;
+  const field = (scope, key) => $(`[data-scope="${scope}"][data-key="${key}"]`);
+  function autoScore(scope) {
+    const score = field(scope, 'score');
+    if (!score) return;
+    if (score.value !== '' && !score.dataset.auto) return; // the teacher's own number wins
+    const mh = readNumber(field(scope, 'mistakesHifz')?.value ?? '');
+    const mt = readNumber(field(scope, 'mistakesTajweed')?.value ?? '');
+    const hint = $(`[data-hint="${scope}"]`);
+    if (mh == null && mt == null) {
+      if (score.dataset.auto) { score.value = ''; delete score.dataset.auto; score.classList.remove('auto'); }
+      if (hint) hint.hidden = true;
+      return;
+    }
+    score.value = String(Math.max(0, 100 - PENALTY_HIFZ * (mh || 0) - PENALTY_TAJWEED * (mt || 0)));
+    score.dataset.auto = '1';
+    score.classList.add('auto');
+    if (hint) hint.hidden = false;
+  }
+  $('#form').addEventListener('input', (e) => {
+    const { scope, key } = e.target.dataset || {};
+    if (!scope?.startsWith('part:')) return;
+    if (key === 'score') {
+      delete e.target.dataset.auto;
+      e.target.classList.remove('auto');
+      const hint = $(`[data-hint="${scope}"]`);
+      if (hint) hint.hidden = true;
+    } else if (key === 'mistakesHifz' || key === 'mistakesTajweed') {
+      autoScore(scope);
+    }
+  });
+
+  // ----- Suggest the homework: the ayahs right after today's, about the same amount -----
+  let suggested = [];
+  function suggestHomework() {
+    if (h.program === 'qaida') return;
+    // Take back an earlier suggestion the teacher did not change, then suggest again.
+    for (const { el, value } of suggested) if (el.value === String(value)) el.value = '';
+    suggested = [];
+    const r = readScope(`part:${h.parts[0]}`);
+    if (!r.surah || r.toAyah == null) return;
+    if (Object.keys(readScope('next')).length) return; // the teacher wrote their own
+    const count = SURAHS[r.surah - 1]?.[3];
+    if (!count || r.toAyah >= count) return; // surah finished: the teacher decides
+    const len = r.fromAyah != null && r.fromAyah <= r.toAyah ? r.toAyah - r.fromAyah + 1 : 5;
+    for (const [key, value] of [['surah', r.surah], ['fromAyah', r.toAyah + 1], ['toAyah', Math.min(count, r.toAyah + len)]]) {
+      const el = field('next', key);
+      if (el && el.value === '') { el.value = String(value); suggested.push({ el, value }); }
+    }
+  }
+  $('#form').addEventListener('change', (e) => {
+    if (e.target.dataset?.scope === `part:${h.parts[0]}` && ['surah', 'fromAyah', 'toAyah'].includes(e.target.dataset.key)) suggestHomework();
+  });
 
   // ----- Fill in where the student stopped last time -----
   // The teacher then only types the grade. Nothing is filled if the field already has a value,
@@ -120,12 +222,27 @@ export async function renderRecord(h, preselectId) {
     for (const { el, value } of prefilled) if (el.value === String(value)) el.value = '';
     prefilled = [];
     $('#prefillHint').hidden = true;
+    closeEmptyFolds();
+  }
+  // Fold back the sections that have nothing in them (the "more options" one stays as the teacher left it).
+  function closeEmptyFolds() {
+    $$('#form details').forEach((d) => {
+      if (d.querySelector('#notes')) return;
+      const filled = [...d.querySelectorAll('[data-scope]')].some((x) => x.value !== '');
+      if (!filled) d.open = false;
+    });
   }
   function putIfEmpty(scope, key, value) {
     const el = $(`[data-scope="${scope}"][data-key="${key}"]`);
     if (!el || value == null || el.value !== '') return;
     el.value = String(value);
     prefilled.push({ el, value });
+    reveal(el);
+  }
+  // A folded section opens by itself when one of its fields gets a value (or an error),
+  // so nothing filled in is ever hidden.
+  function reveal(el) {
+    for (let d = el.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
   }
   // createdAt is a number in the demo and a date-time on the server.
   const stamp = (x) => Number(x.createdAt) || Date.parse(x.createdAt) || 0;
@@ -165,8 +282,14 @@ export async function renderRecord(h, preselectId) {
       }
     });
     if (prefilled.length) $('#prefillHint').hidden = false;
+    suggestHomework();
   }
   $('#student').addEventListener('change', () => prefillFor($('#student').value));
+  // Start with the student who was tapped, or else the first one who has not recited today.
+  if (!preselectId && !sessionStorage.getItem('irtaqi.fixStuck')) {
+    const first = students.find((x) => !doneToday.has(x.id));
+    if (first) { preselectId = first.id; $('#student').value = first.id; }
+  }
   if (preselectId) prefillFor(preselectId);
 
   $('#isTest').addEventListener('change', (e) => { $('#testTitle').hidden = !e.target.checked; });
@@ -209,7 +332,7 @@ export async function renderRecord(h, preselectId) {
 
   function setField(scope, key, value) {
     const el = $(`[data-scope="${scope}"][data-key="${key}"]`);
-    if (el && value != null) el.value = value;
+    if (el && value != null) { el.value = value; reveal(el); }
   }
 
   function fillForm(parsed) {
@@ -219,6 +342,8 @@ export async function renderRecord(h, preselectId) {
       for (const [k, v] of Object.entries(data)) setField(`part:${part}`, k, v);
     }
     if (parsed.next) for (const [k, v] of Object.entries(parsed.next)) setField('next', k, v);
+    h.parts.forEach((p) => autoScore(`part:${p}`));
+    if (!parsed.next) suggestHomework();
   }
 
   // ----- Save -----
@@ -239,6 +364,7 @@ export async function renderRecord(h, preselectId) {
     const label = el?.closest('div')?.querySelector('label')?.textContent || '';
     toast(`${label ? `${label}: ` : ''}${t(error).replace('{n}', n ?? '')}`, true);
     if (el) {
+      reveal(el);
       el.classList.add('invalid');
       el.setAttribute('aria-invalid', 'true');
       el.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -263,6 +389,7 @@ export async function renderRecord(h, preselectId) {
       if (r.next) for (const [k, v] of Object.entries(r.next)) setField('next', k, v);
       setField('session', 'akhlaq', r.akhlaq);
       $('#notes').value = r.notes || '';
+      if (r.notes || r.kind === 'test' || r.date !== todayISO()) reveal($('#notes'));
       if (r.kind === 'test') { $('#isTest').checked = true; $('#testTitle').hidden = false; $('#testTitle').value = r.testTitle || ''; }
       const problem = validateSession(r, { program: h.program, qaidaLessons: h.qaidaLessons || 17 });
       if (problem) setTimeout(() => showProblem(problem), 300);
@@ -285,6 +412,8 @@ export async function renderRecord(h, preselectId) {
         .filter((p) => Object.keys(p).length > 1);
       const next = readScope('next');
       const akhlaq = readScope('session').akhlaq ?? null;
+      // Only akhlaq (it starts at 10) is not a recitation: nothing to save yet.
+      if (!parts.length && !$('#notes').value.trim() && !$('#isTest').checked) { toast(t('nothingToSave'), true); return; }
       const date = $('#date').value || todayISO();
       const record = {
         studentId,
@@ -305,7 +434,7 @@ export async function renderRecord(h, preselectId) {
       // This replaced a session that was stuck in the outbox: remove the stuck copy.
       if (fixingQid) { store.removeStuck(fixingQid); fixingQid = null; }
       const name = dn(students.find((s) => s.id === studentId) || { name: '' });
-      toast(`${saved?.queued ? t('savedOffline') : t('saved')} · ${name}`);
+      if (date === today) { doneToday.add(studentId); markOptions(); }
       // Tell the parents right away (only if they turned notifications on).
       const stObj = students.find((x) => x.id === studentId);
       if (stObj && !saved?.queued) pushToParent(stObj, h, 'session', { parts, next: Object.keys(next).length ? next : null });
@@ -319,7 +448,21 @@ export async function renderRecord(h, preselectId) {
       $('#prefillHint').hidden = true;
       $$('[data-scope]').forEach((el) => { el.value = ''; });
       $('#notes').value = '';
-      $('#student').value = '';
+      $$('#form details').forEach((d) => { d.open = false; });
+      $$('[data-scope]').forEach((el) => { delete el.dataset.auto; el.classList.remove('auto'); });
+      $$('.score-hint').forEach((x) => { x.hidden = true; });
+      suggested = [];
+      akhlaqEl.value = String(AKHLAQ_DEFAULT);
+      // Go straight to the next student who has not recited today.
+      const nxt = nextStudent(studentId);
+      $('#student').value = nxt;
+      const savedMsg = `${saved?.queued ? t('savedOffline') : t('saved')} · ${name}`;
+      if (nxt) {
+        toast(`${savedMsg} → ${t('nextStudent')}: ${dn(students.find((x) => x.id === nxt))}`);
+        prefillFor(nxt);
+      } else {
+        toast(`${savedMsg} · ${t('allRecitedToday')}`);
+      }
       $('#isTest').checked = false;
       $('#testTitle').value = '';
       $('#testTitle').hidden = true;

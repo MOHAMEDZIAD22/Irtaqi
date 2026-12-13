@@ -83,18 +83,23 @@ export async function renderParent(token) {
     <main>
       ${installCard()}
       <h2>${t('progressOf')} ${esc(dn(student))}</h2>
-      ${await linkCard(token)}
-      ${notifyCard(token)}
-      <div class="muted" style="margin-bottom:12px">${view.school ? `${esc(view.school)} · ` : ''}${esc(dn(h))} · ${t(`prog_${h.program}`)}</div>
+      <div class="muted" style="margin:-6px 0 12px">${view.school ? `${esc(view.school)} · ` : ''}${esc(dn(h))}</div>
+      ${sessions.length ? `
+      <section class="card latest">
+        <strong>🕌 ${t('lastRecitation')}</strong>
+        ${historyList([sessions[0]], h.program, { canDelete: false })}
+        ${homework ? `<div class="homework"><strong>📌 ${t('homework')}:</strong> ${describePart(homework, h.program)}</div>` : ''}
+        <div class="btn-row" style="justify-content:center"><button class="btn" id="ack">${localStorage.getItem(`irtaqi.ack.${token}`) === todayISO() ? `✓ ${t('ackDone')}` : `✓ ${t('ackButton')}`}</button></div>
+      </section>` : `<div class="empty-state">${t('never')}</div>`}
       ${won.length ? `<section class="card"><strong>🏆 ${t('awards')}</strong><div>${won.map((w) => `<span class="pill" style="margin:6px 4px 0 0">${w}</span>`).join('')}</div></section>` : ''}
-      ${homework ? `<section class="card"><strong>${t('homework')}</strong><div style="margin-top:4px">${describePart(homework, h.program)}</div></section>` : ''}
-      ${sessions.length ? progressSummary(sessions, h.program) : ''}
-      <div class="btn-row" style="margin-top:0;margin-bottom:12px"><a class="btn secondary" href="#/p/${token}/report">📄 ${t('monthlyReport')}</a></div>
       ${progressPanel(sessions, h, `#/p/${token}/cert`)}
+      ${sessions.length ? progressSummary(sessions, h.program) : ''}
       ${attendanceSummary(view.attendance || [])}
+      <div class="btn-row" style="margin-top:0;margin-bottom:12px"><a class="btn secondary" href="#/p/${token}/report">📄 ${t('monthlyReport')}</a></div>
       ${testsCard(sessions)}
       ${fold(`🗂 ${t('history')} (${sessions.length})`, sessions.length ? historyList(sessions, h.program, { canDelete: false }) : `<div class="muted">${t('never')}</div>`)}
-      <div class="btn-row" style="justify-content:center"><button class="btn" id="ack">${localStorage.getItem(`irtaqi.ack.${token}`) === todayISO() ? `✓ ${t('ackDone')}` : `✓ ${t('ackButton')}`}</button></div>
+      ${await linkCard(token)}
+      ${notifyCard(token)}
       <p class="muted small" style="text-align:center">${t('readOnly')} · <a href="#/privacy">${t('privacy')}</a></p>
     </main>`;
   $('#notifyBtn')?.addEventListener('click', async () => {
@@ -108,7 +113,7 @@ export async function renderParent(token) {
       render();
     } catch (e) { toast(isNetworkError(e) ? t('offline') : friendlyError(e, 'notifyFailed'), true); $('#notifyBtn').disabled = false; }
   });
-  $('#ack').addEventListener('click', async () => {
+  $('#ack')?.addEventListener('click', async () => {
     try {
       await store.parentAck(token);
       localStorage.setItem(`irtaqi.ack.${token}`, todayISO());

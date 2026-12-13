@@ -7,7 +7,8 @@ import { isDemo } from '../config.js';
 import { getLang, t } from '../i18n.js';
 import { revisionDue } from '../progress.js';
 import { leaderboard, sessionScore } from '../stats.js';
-import { $, $$, app, dn, fmt, formatDate, partLabel, state, surahName, toast, topbar } from '../ui.js';
+import { fold } from './progress-cards.js';
+import { $, $$, app, countStudents, dn, fmt, formatDate, partLabel, state, surahName, toast, topbar } from '../ui.js';
 import { esc, readNumber, todayISO } from '../util.js';
 
 // ---------- Create / edit halaqa ----------
@@ -91,14 +92,29 @@ export async function renderHalaqaForm(halaqa) {
 
 // ---------- Halaqa: students ----------
 
+// Three tabs for every day, and "More" for the rest (leaderboard, edit halaqa).
 export function halaqaTabs(h, active) {
   const tab = (key, href, label) => `<a href="${href}" class="${active === key ? 'active' : ''}">${label}</a>`;
   return `<nav class="tabs">
     ${tab('students', `#/h/${h.id}`, t('students'))}
-    ${tab('record', `#/h/${h.id}/record`, t('record'))}
+    ${tab('record', `#/h/${h.id}/record`, `🎙 ${t('record')}`)}
     ${tab('attendance', `#/h/${h.id}/attendance`, t('attendance'))}
-    ${tab('board', `#/h/${h.id}/board`, t('leaderboard'))}
+    <a href="#/h/${h.id}/more" class="${active === 'more' || active === 'board' ? 'active' : ''}">⋯ ${t('more')}</a>
   </nav>`;
+}
+
+// "More" for a halaqa: the things that are not needed every day.
+export async function renderHalaqaMore(h) {
+  app.innerHTML = `
+    ${topbar(dn(h), `#/h/${h.id}`)}
+    <main>
+      ${halaqaTabs(h, 'more')}
+      <div class="menu-list">
+        <a class="card menu-item" href="#/h/${h.id}/board"><span class="menu-icon">🏆</span><span class="grow"><strong>${t('leaderboard')}</strong><br><span class="muted small">${t('moreBoardHelp')}</span></span></a>
+        <a class="card menu-item" href="#/h/${h.id}/edit"><span class="menu-icon">✏️</span><span class="grow"><strong>${t('halaqaSettings')}</strong><br><span class="muted small">${t('moreEditHelp')}</span></span></a>
+      </div>
+      <p class="muted small" style="text-align:center">${t(`prog_${h.program}`)}</p>
+    </main>`;
 }
 
 export async function renderHalaqa(h) {
@@ -115,10 +131,12 @@ export async function renderHalaqa(h) {
     .map((s) => {
       const last = lastOf(s.id);
       const score = last ? sessionScore(last) : null;
+      const done = last?.date === todayISO();
       return `
-        <div class="card row">
+        <div class="card row${done ? ' done-today' : ''}">
           <a class="grow" href="#/s/${s.id}" style="color:inherit;text-decoration:none">
-            <strong>${esc(dn(s))}</strong>
+            <strong>${done ? '<span class="done-mark" aria-hidden="true">✓</span> ' : ''}${esc(dn(s))}</strong>
+            ${done ? `<span class="pill done-pill">${t('recitedToday')}</span>` : ''}
             <div class="muted small">${last ? `${t('lastSession')}: ${formatDate(last.date)}${score != null ? ` · ${fmt(score)}%` : ''}` : t('never')}</div>
             ${seen[s.id] ? `<div class="muted small">👁 ${t('parentSaw')} ${formatDate(String(seen[s.id]).slice(0, 10))}</div>` : ''}
           </a>
@@ -131,27 +149,24 @@ export async function renderHalaqa(h) {
     ${topbar(dn(h), '#/')}
     <main>
       ${halaqaTabs(h, 'students')}
-      <div class="row" style="margin-bottom:10px">
-        <span class="pill">${t(`prog_${h.program}`)}</span>
-        <span class="grow"></span>
-        <a class="btn secondary" href="#/h/${h.id}/edit">${t('edit')}</a>
-      </div>
-      ${due.length ? `<section class="card"><strong>📚 ${t('needsReview')}</strong>
-        ${due.slice(0, 8).map((x) => `<a class="due-item" href="#/s/${x.st.id}">
-          <span class="due-name">${esc(dn(x.st))}</span>
-          <span class="muted small">${x.d.slice(0, 3).map((v) => `${esc(surahName(v.surah))} (${t('daysAgo').replace('{n}', v.daysAgo)})`).join(getLang() === 'ar' ? '، ' : ', ')}</span></a>`).join('')}
-      </section>` : ''}
+      ${students.length ? `<div class="today-count">${t('recitedCount').replace('{n}', students.filter((x) => lastOf(x.id)?.date === todayISO()).length).replace('{total}', students.length)}</div>` : ''}
       ${list || `<div class="empty-state">${t('noStudents')}</div>`}
-      <form class="card" id="add">
-        <label for="sname">${t('addStudent')}</label>
-        <div class="row">
-          <input type="text" id="sname" class="grow" placeholder="${t('studentName')}" autocomplete="off" required>
-          <select id="slang" style="width:auto" aria-label="${t('parentLang')}">
-            <option value="en">EN</option><option value="ar">ع</option>
-          </select>
-          <button class="btn" type="submit">+</button>
-        </div>
-      </form>
+      <details class="card fold add-fold"${!students.length || sessionStorage.getItem('irtaqi.addOpen') === h.id ? ' open' : ''}>
+        <summary><strong>+ ${t('addStudentButton')}</strong><span class="fold-arrow" aria-hidden="true">⌄</span></summary>
+        <form class="fold-body" id="add">
+          <label for="sname">${t('studentName')}</label>
+          <div class="row">
+            <input type="text" id="sname" class="grow" placeholder="${t('studentName')}" autocomplete="off" required>
+            <select id="slang" style="width:auto" aria-label="${t('parentLang')}">
+              <option value="en">EN</option><option value="ar">ع</option>
+            </select>
+            <button class="btn" type="submit">+</button>
+          </div>
+        </form>
+      </details>
+      ${due.length ? fold(`📚 ${t('needsReviewCount').replace('{n}', countStudents(due.length))}`, due.slice(0, 8).map((x) => `<a class="due-item" href="#/s/${x.st.id}">
+          <span class="due-name">${esc(dn(x.st))}</span>
+          <span class="muted small">${x.d.slice(0, 3).map((v) => `${esc(surahName(v.surah))} (${t('daysAgo').replace('{n}', v.daysAgo)})`).join(getLang() === 'ar' ? '، ' : ', ')}</span></a>`).join('')) : ''}
     </main>`;
 
   $('#add').addEventListener('submit', async (e) => {
@@ -159,6 +174,8 @@ export async function renderHalaqa(h) {
     const name = $('#sname').value.trim();
     if (!name) return;
     await store.saveStudent({ name, halaqaId: h.id, parentLang: $('#slang').value });
+    // Keep the box open: teachers usually add several students in a row.
+    sessionStorage.setItem('irtaqi.addOpen', h.id);
     render();
   });
 }

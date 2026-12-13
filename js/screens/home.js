@@ -7,7 +7,7 @@ import { render } from '../app.js';
 import { isDemo } from '../config.js';
 import { setLang, t } from '../i18n.js';
 import { installCard, wireInstallCard } from '../install.js';
-import { $, $$, app, dn, state, topbar } from '../ui.js';
+import { $, $$, app, countStudents, dn, state, topbar } from '../ui.js';
 import { esc } from '../util.js';
 
 export function renderNotFound() {
@@ -39,7 +39,7 @@ export async function renderHome() {
     return `
       <a class="card" href="#/h/${h.id}">
         <div class="row">
-          <div class="grow"><strong>${esc(dn(h))}</strong><div class="muted">${n} ${t('students')}</div></div>
+          <div class="grow"><strong>${esc(dn(h))}</strong><div class="muted">${countStudents(n)}</div></div>
           <span class="pill">${t(`prog_${h.program}`)}</span>
         </div>
       </a>`;
@@ -48,18 +48,19 @@ export async function renderHome() {
   app.innerHTML = `
     ${topbar(t('appName'))}
     <main>
-      ${school ? `<a class="card row" href="#/school" style="text-decoration:none;color:inherit">
-        <span class="grow"><span class="muted small">${t('school')}</span><br><strong>${esc(school.name)}</strong></span>
-        <span class="pill">${t(`role_${school.role}`)}</span></a>` : ''}
       ${isDemo() ? '' : stuckCard()}
-      ${installCard()}
       <h2>${t('halaqat')}</h2>
       ${cards.join('') || `<div class="empty-state">${t('noHalaqat')}</div>`}
       <div class="btn-row">
         ${!school || school.role !== 'teacher' ? `<a class="btn" href="#/h/new">+ ${t('newHalaqa')}</a>` : ''}
-        ${(!school || school.role !== 'teacher') && halaqat.length ? `<a class="btn secondary" href="#/dashboard">📊 ${t('dashboard')}</a>` : ''}
         ${halaqat.length === 0 && isDemo() ? `<button class="btn secondary" id="sample">${t('loadSample')}</button>` : ''}
       </div>
+      ${installCard()}
+      ${school || ((!school || school.role !== 'teacher') && halaqat.length) ? `
+      <div class="home-links">
+        ${school ? `<a href="#/school">🏫 ${esc(school.name)} · ${t(`role_${school.role}`)}</a>` : ''}
+        ${(!school || school.role !== 'teacher') && halaqat.length ? `<a href="#/dashboard">📊 ${t('dashboard')}</a>` : ''}
+      </div>` : ''}
     </main>`;
   $('#sample')?.addEventListener('click', async () => { await store.loadSample(); render(); });
   wireInstallCard();

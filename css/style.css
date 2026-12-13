@@ -411,3 +411,38 @@ a.due-item .small { display: block; line-height: 1.5; }
 /* A long text beside a name wraps to the next line instead of covering the name. */
 .row.session { flex-wrap: wrap; }
 .row.session > .grow { min-width: 40%; }
+
+/* ---------- v1.19: simpler screens ---------- */
+/* Small voice card: mic on the side instead of a big block */
+.voice.compact { text-align: start; padding: 12px 14px; }
+.voice-row { display: flex; align-items: center; gap: 14px; }
+.voice.compact .mic { width: 56px; height: 56px; flex: none; }
+.voice.compact .mic svg { width: 28px; height: 28px; }
+.voice.compact .voice-lang { margin-top: 6px; }
+/* Folded parts of the record form */
+details.part-fold > summary { list-style: none; cursor: pointer; }
+details.part-fold > summary::-webkit-details-marker { display: none; }
+details.part-fold:not([open]) { padding-bottom: 10px; }
+details.part-fold[open] > summary { margin-bottom: 4px; }
+details.mini-fold { margin-top: 8px; }
+details.mini-fold > summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+select.big-select { font-size: 17px; min-height: 48px; }
+/* "More" menu of a halaqa */
+.menu-item { display: flex; align-items: center; gap: 14px; text-decoration: none; color: inherit; }
+.menu-icon { font-size: 26px; width: 40px; text-align: center; }
+details.add-fold .fold-body { padding-top: 0; }
+/* Home: school and dashboard as quiet links at the bottom */
+.home-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; margin: 18px 0 8px; font-size: 14px; }
+.home-links a { color: var(--muted); }
+/* Parent page: the newest recitation on top */
+.card.latest .session { border-top: 0; padding-bottom: 4px; }
+.card.latest .homework { background: var(--primary-soft); border-radius: 10px; padding: 8px 10px; margin-top: 6px; }
+.card.latest .next-line { display: none; } /* shown in the highlighted homework box instead */
+/* Who recited today */
+.today-count { font-weight: 600; color: var(--muted); margin: 0 2px 8px; }
+.card.done-today { background: #f3f7f1; border-color: #cfe1c8; }
+.done-mark { color: #2e7d32; }
+.pill.done-pill { background: #e3f0de; color: #2e7d32; font-size: 12px; margin: 2px 0; display: inline-block; }
+/* A grade filled in from the mistakes */
+input.auto { color: var(--gold); font-weight: 700; }
+.score-hint { margin: -4px 0 6px; }

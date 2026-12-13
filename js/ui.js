@@ -118,3 +118,12 @@ export const MIC_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidde
 
 // Values that several screens change (an imported variable cannot be reassigned).
 export const state = { stopVoice: null, pendingRecovery: false };
+
+// "3 students" / "3 طلاب": Arabic counts change the word (1 طالب، 2 طالبان، 3–10 طلاب، 11+ طالباً).
+export function countStudents(n, lang = getLang()) {
+  if (lang !== 'ar') return n === 1 ? '1 student' : `${n} students`;
+  if (n === 1) return 'طالب واحد';
+  if (n === 2) return 'طالبان';
+  if (n % 100 >= 3 && n % 100 <= 10) return `${n} طلاب`;
+  return `${n} طالباً`;
+}

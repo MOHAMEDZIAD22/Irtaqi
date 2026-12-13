@@ -22,7 +22,7 @@ import { renderAuth, renderNewPassword, renderOnboarding } from './screens/auth.
 import { renderBoard } from './screens/board.js';
 import { renderCertificate, renderParentCertificate } from './screens/certificate.js';
 import { renderDashboard } from './screens/dashboard.js';
-import { renderHalaqa, renderHalaqaForm } from './screens/halaqa.js';
+import { renderHalaqa, renderHalaqaForm, renderHalaqaMore } from './screens/halaqa.js';
 import { renderHome, renderNotFound, renderWelcome } from './screens/home.js';
 import { renderMyChildren, renderParent } from './screens/parent.js';
 import { renderRecord } from './screens/record.js';
@@ -126,6 +126,7 @@ export async function render() {
       if (parts[2] === 'board') return await renderBoard(halaqa, parts[3] || 'today');
       if (parts[2] === 'attendance') return await renderAttendance(halaqa, parts[3] || todayISO());
       if (parts[2] === 'edit') return await renderHalaqaForm(halaqa);
+      if (parts[2] === 'more') return await renderHalaqaMore(halaqa);
       return await renderHalaqa(halaqa);
     }
     if (parts[0] === 's' && parts[1] && parts[2] === 'report') return await renderTeacherReport(parts[1], parts[3] || todayISO().slice(0, 7));

@@ -6,7 +6,7 @@ import { isDemo } from '../config.js';
 import { t } from '../i18n.js';
 import { backupCard, wireBackup } from './school.js';
 import { sessionScore } from '../stats.js';
-import { $, app, dn, fmt, state, toast, topbar } from '../ui.js';
+import { $, app, countStudents, dn, fmt, state, toast, topbar } from '../ui.js';
 import { dateToISO, esc, todayISO } from '../util.js';
 
 // ---------- Director dashboard ----------
@@ -55,7 +55,7 @@ export async function renderDashboard() {
   app.innerHTML = `
     ${topbar(t('dashboard'), '#/')}
     <main>
-      <div class="muted" style="margin-bottom:10px">${school ? esc(dn(school)) + ' · ' : ''}${halaqat.length} ${t('halaqat')} · ${totalStudents} ${t('students')} · ${t('lastSevenDays')}</div>
+      <div class="muted" style="margin-bottom:10px">${school ? esc(dn(school)) + ' · ' : ''}${halaqat.length} ${t('halaqat')} · ${countStudents(totalStudents)} · ${t('lastSevenDays')}</div>
       ${rows.map(card).join('') || `<div class="empty-state">${t('noHalaqat')}</div>`}
       ${backupCard()}
     </main>`;
