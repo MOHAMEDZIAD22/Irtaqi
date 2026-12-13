@@ -101,6 +101,9 @@ const MIC_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true
 // ---------- Router ----------
 
 let stopVoice = null;
+let pendingRecovery = false;
+// True once the Supabase library has been loaded (we never load it just to check).
+const client_ready = () => !isDemo() && store.account.isLoaded();
 
 async function render() {
   // Stop the microphone when leaving a page.
@@ -109,6 +112,21 @@ async function render() {
   applyLang();
   // First visit: ask for the language before anything else.
   if (!getLang()) return renderWelcome();
+
+  // Links from Supabase emails come back as "#access_token=...&type=recovery" or "#error=...".
+  // Let Supabase read them first, then clean the address so the router sees a normal page.
+  const rawHash = location.hash;
+  const fromEmail = /access_token=|error=|type=recovery/.test(rawHash);
+  if (fromEmail && !isDemo()) {
+    const wantsRecovery = rawHash.includes('type=recovery');
+    const emailError = new URLSearchParams(rawHash.slice(1)).get('error_description');
+    await store.account.currentUser().catch(() => null); // lets Supabase finish reading the link
+    history.replaceState(null, '', `${location.pathname}#/`);
+    if (emailError) toast(emailError, true);
+    if (wantsRecovery) pendingRecovery = true;
+  }
+  // Stay on "new password" even if Supabase changes the address again (hashchange).
+  if (!isDemo() && (pendingRecovery || (client_ready() && store.account.isRecovering()))) return renderNewPassword();
 
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   window.scrollTo(0, 0);
@@ -191,6 +209,7 @@ function renderAuth(mode) {
         <div class="btn-row"><button class="btn block" id="go" type="submit">${signup ? t('createAccount') : t('login')}</button></div>
         <div class="btn-row" style="justify-content:space-between">
           <a href="#" id="switch">${signup ? t('haveAccount') : t('noAccount')}</a>
+          ${signup ? '' : `<a href="#" id="forgot">${t('forgotPassword')}</a>`}
           <a href="#" id="demo">${t('tryDemo')}</a>
         </div>
       </form>
@@ -200,6 +219,17 @@ function renderAuth(mode) {
     </div>`;
   $('[data-lang]').addEventListener('click', (e) => { setLang(e.target.dataset.lang); renderAuth(mode); });
   $('#switch').addEventListener('click', (e) => { e.preventDefault(); renderAuth(signup ? 'login' : 'signup'); });
+  $('#forgot')?.addEventListener('click', async (e) => {
+    e.preventDefault();
+    const email = $('#aemail').value.trim();
+    if (!email) { $('#aemail').focus(); return toast(t('enterEmailFirst'), true); }
+    try {
+      await store.account.sendPasswordReset(email);
+      toast(t('resetSent'));
+    } catch (err) {
+      toast(err.message.startsWith('err') ? t(err.message) : err.message, true);
+    }
+  });
   $('#demo').addEventListener('click', (e) => { e.preventDefault(); setDemo(true); location.hash = '#/'; render(); });
   $('#auth').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -223,6 +253,38 @@ function renderAuth(mode) {
       // Known login problems have a clear message in the teacher's language.
       toast(err.message.startsWith('err') ? t(err.message) : err.message, true);
       btn.disabled = false;
+    }
+  });
+}
+
+// ---------- Set a new password (after the reset email link) ----------
+
+function renderNewPassword() {
+  app.innerHTML = `
+    <div class="welcome" style="justify-content:flex-start;padding-top:12vh">
+      <img class="logo" src="icons/icon.svg" alt="">
+      <h1>${t('appName')}</h1>
+      <p>${t('newPassword')}</p>
+      <form id="np" class="card" style="width:100%;max-width:360px;text-align:start;color:var(--ink)">
+        <label for="p1">${t('newPassword')}</label>
+        <input type="password" id="p1" required minlength="8" autocomplete="new-password" style="width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;font:inherit">
+        <div class="muted small">${t('passwordHint')}</div>
+        <div class="btn-row"><button class="btn block" id="go" type="submit">${t('save')}</button></div>
+      </form>
+    </div>`;
+  $('#np').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('#go').disabled = true;
+    try {
+      await store.account.setNewPassword($('#p1').value);
+      store.account.doneRecovering();
+      pendingRecovery = false;
+      toast(t('passwordChanged'));
+      location.hash = '#/';
+      render();
+    } catch (err) {
+      toast(err.message.startsWith('err') ? t(err.message) : err.message, true);
+      $('#go').disabled = false;
     }
   });
 }

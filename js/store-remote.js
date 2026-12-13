@@ -8,6 +8,11 @@
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 let client = null;
+let recovering = false;
+
+export function isRecovering() { return recovering; }
+export function isLoaded() { return client !== null; }
+export function doneRecovering() { recovering = false; }
 
 // Load the Supabase library only when it is needed (demo mode never loads it).
 export async function db() {
@@ -16,6 +21,8 @@ export async function db() {
   client = createClient(SUPABASE_URL, SUPABASE_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
   });
+  // A "reset password" email link opens the app signed in, in recovery mode.
+  client.auth.onAuthStateChange((event) => { if (event === 'PASSWORD_RECOVERY') recovering = true; });
   return client;
 }
 
@@ -56,6 +63,17 @@ export async function signUp(email, password, name) {
   if (error) throw authError(error);
   // If email confirmation is on, there is no session yet.
   return { needsConfirm: !data.session };
+}
+
+// Forgot password: Supabase emails a link back to this page.
+export async function sendPasswordReset(email) {
+  const { error } = await (await db()).auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  if (error) throw authError(error);
+}
+
+export async function setNewPassword(password) {
+  const { error } = await (await db()).auth.updateUser({ password });
+  if (error) throw authError(error);
 }
 
 export async function signOut() {
