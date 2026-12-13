@@ -1,0 +1,52 @@
+// Service worker: lets Irtaqi open without internet and update itself.
+//
+// Lesson 8 (Ghiras v146-147): RAISE VERSION WITH EVERY CHANGE.
+// A new VERSION makes the browser install the new files; app.js then reloads the page once.
+const VERSION = 'irtaqi-v1.0.0';
+
+const FILES = [
+  './',
+  'index.html',
+  'css/style.css',
+  'js/app.js',
+  'js/config.js',
+  'js/i18n.js',
+  'js/parser.js',
+  'js/stats.js',
+  'js/store.js',
+  'js/surahs.js',
+  'js/util.js',
+  'js/voice.js',
+  'manifest.webmanifest',
+  'icons/icon.svg',
+  'icons/icon-180.png',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+// Network first for our own files (so updates show up fast), cache when offline.
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  event.respondWith(
+    fetch(req)
+      .then((res) => {
+        const copy = res.clone();
+        caches.open(VERSION).then((c) => c.put(req, copy));
+        return res;
+      })
+      .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match('index.html'))),
+  );
+});

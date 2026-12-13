@@ -1,0 +1,252 @@
+-- Irtaqi database (Supabase / PostgreSQL)
+-- How to use: Supabase dashboard -> SQL Editor -> paste this whole file -> Run.
+--
+-- The tables match the demo data in js/store.js:
+--   schools         each school / masjid / center is separate (many schools, one website)
+--   school_members  which teachers belong to which school (owner / admin / teacher)
+--   halaqat         a class (circle). program = hifz | tajweed | qaida
+--   halaqa_teachers which teachers can work in which halaqa (many-to-many)
+--   students        each student has a secret parent_token for the parent link
+--   sessions        one recitation session: date, akhlaq, homework for next time
+--   session_parts   the parts inside a session: new / near / far review, or a qaida lesson
+--   attendance      present / absent / late (next version)
+--   badges          certificates like "Finished Juz Amma" (next version)
+
+create extension if not exists pgcrypto;
+
+-- MANY SCHOOLS ON ONE WEBSITE ("multi-tenant"):
+-- Every school (or masjid, or center) is separate. A teacher only sees the schools
+-- they belong to. Example: Mohammed's English school and his wife's Arabic center
+-- use the same website but never see each other's data.
+
+create table schools (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  default_lang text not null default 'en' check (default_lang in ('en', 'ar')),
+  -- teachers join with this code / link: irtaqi/#/join/<invite_code>
+  invite_code text not null unique default encode(gen_random_bytes(6), 'hex'),
+  created_by uuid references auth.users (id),
+  created_at timestamptz not null default now()
+);
+
+create table teachers (
+  id uuid primary key references auth.users (id) on delete cascade,
+  name text not null,
+  lang text not null default 'en' check (lang in ('en', 'ar')),
+  created_at timestamptz not null default now()
+);
+
+-- Who belongs to which school, and as what.
+-- owner = created the school, admin = manages teachers, teacher = records sessions
+create table school_members (
+  school_id uuid references schools (id) on delete cascade,
+  teacher_id uuid references teachers (id) on delete cascade,
+  role text not null default 'teacher' check (role in ('owner', 'admin', 'teacher')),
+  primary key (school_id, teacher_id)
+);
+
+create table halaqat (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references schools (id) on delete cascade,
+  name text not null,
+  program text not null check (program in ('hifz', 'tajweed', 'qaida')),
+  -- which parts this halaqa recites each session, e.g. {new,near,far} or {main}
+  parts text[] not null default '{main}',
+  created_at timestamptz not null default now()
+);
+
+create table halaqa_teachers (
+  halaqa_id uuid references halaqat (id) on delete cascade,
+  teacher_id uuid references teachers (id) on delete cascade,
+  primary key (halaqa_id, teacher_id)
+);
+
+create table students (
+  id uuid primary key default gen_random_uuid(),
+  halaqa_id uuid not null references halaqat (id) on delete cascade,
+  name text not null,
+  parent_lang text not null default 'en' check (parent_lang in ('en', 'ar')),
+  -- 32 random hex characters: impossible to guess another child's link
+  parent_token text not null unique default encode(gen_random_bytes(16), 'hex'),
+  created_at timestamptz not null default now()
+);
+
+create table sessions (
+  id uuid primary key default gen_random_uuid(),
+  student_id uuid not null references students (id) on delete cascade,
+  halaqa_id uuid not null references halaqat (id) on delete cascade,
+  teacher_id uuid references teachers (id) on delete set null,
+  date date not null default current_date,
+  akhlaq smallint check (akhlaq between 0 and 10),
+  next_surah smallint check (next_surah between 1 and 114),
+  next_from smallint,
+  next_to smallint,
+  next_lesson smallint,
+  next_page smallint,
+  notes text,
+  source text not null default 'text' check (source in ('voice', 'text')),
+  created_at timestamptz not null default now()
+);
+
+create table session_parts (
+  id uuid primary key default gen_random_uuid(),
+  session_id uuid not null references sessions (id) on delete cascade,
+  part text not null check (part in ('new', 'near', 'far', 'main')),
+  surah smallint check (surah between 1 and 114), -- stored as a number, shown in any language
+  from_ayah smallint,
+  to_ayah smallint,
+  lesson smallint, -- Noorani Qaida
+  page smallint, -- Noorani Qaida
+  topic text, -- Tajweed rule
+  score numeric(5, 2) check (score between 0 and 100),
+  mistakes_hifz smallint,
+  mistakes_tajweed smallint
+);
+
+create table attendance (
+  id uuid primary key default gen_random_uuid(),
+  student_id uuid not null references students (id) on delete cascade,
+  date date not null default current_date,
+  status text not null check (status in ('present', 'absent', 'late')),
+  unique (student_id, date)
+);
+
+create table badges (
+  id uuid primary key default gen_random_uuid(),
+  student_id uuid not null references students (id) on delete cascade,
+  title text not null,
+  date date not null default current_date
+);
+
+create index on halaqat (school_id);
+create index on students (halaqa_id);
+create index on sessions (student_id, date desc);
+create index on sessions (halaqa_id, date desc);
+create index on session_parts (session_id);
+
+-- ---------------------------------------------------------------------------
+-- Row Level Security (RLS): the database itself decides who sees what.
+-- Even if someone copies the public anon key, they only get what these rules allow.
+-- ---------------------------------------------------------------------------
+
+alter table schools enable row level security;
+alter table school_members enable row level security;
+alter table teachers enable row level security;
+alter table halaqat enable row level security;
+alter table halaqa_teachers enable row level security;
+alter table students enable row level security;
+alter table sessions enable row level security;
+alter table session_parts enable row level security;
+alter table attendance enable row level security;
+alter table badges enable row level security;
+
+-- Helper: is the logged-in teacher a member of this school? (optionally: with one of these roles)
+create function in_school(sc uuid, roles text[] default array['owner', 'admin', 'teacher']) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from school_members where school_id = sc and teacher_id = auth.uid() and role = any (roles));
+$$;
+
+-- Helper: can the logged-in teacher work in this halaqa?
+-- Yes if they are linked to it, or if they are an owner/admin of its school.
+create function teaches(h uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from halaqa_teachers where halaqa_id = h and teacher_id = auth.uid())
+      or exists (select 1 from halaqat x where x.id = h and in_school(x.school_id, array['owner', 'admin']));
+$$;
+
+create policy "members see their schools" on schools for select using (in_school(id));
+create policy "anyone logged in can create a school" on schools for insert with check (created_by = auth.uid());
+create policy "owners/admins edit their school" on schools for update using (in_school(id, array['owner', 'admin']));
+create policy "owners delete their school" on schools for delete using (in_school(id, array['owner']));
+
+create policy "teachers see themselves and colleagues" on teachers for select using (
+  id = auth.uid() or exists (
+    select 1 from school_members a join school_members b on a.school_id = b.school_id
+    where a.teacher_id = auth.uid() and b.teacher_id = teachers.id));
+create policy "teachers create and edit their own profile" on teachers
+  for all using (id = auth.uid()) with check (id = auth.uid());
+
+create policy "members see members of their schools" on school_members for select using (in_school(school_id));
+create policy "owners/admins manage members" on school_members
+  for all using (in_school(school_id, array['owner', 'admin'])) with check (in_school(school_id, array['owner', 'admin']));
+
+create policy "teachers see their halaqat" on halaqat for select using (teaches(id));
+create policy "owners/admins manage halaqat" on halaqat
+  for all using (in_school(school_id, array['owner', 'admin'])) with check (in_school(school_id, array['owner', 'admin']));
+
+create policy "see halaqa links in my schools" on halaqa_teachers for select using (
+  teacher_id = auth.uid() or exists (select 1 from halaqat x where x.id = halaqa_id and in_school(x.school_id)));
+create policy "owners/admins manage halaqa links" on halaqa_teachers for all
+  using (exists (select 1 from halaqat x where x.id = halaqa_id and in_school(x.school_id, array['owner', 'admin'])))
+  with check (exists (select 1 from halaqat x where x.id = halaqa_id and in_school(x.school_id, array['owner', 'admin'])));
+
+-- Creating a school makes you its owner (one step, so you are never locked out).
+-- It also creates the teacher's profile if this is their first time.
+create function create_school(school_name text, lang text default 'en', teacher_name text default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare new_id uuid;
+begin
+  insert into teachers (id, name, lang) values (auth.uid(), coalesce(teacher_name, 'Teacher'), lang)
+    on conflict (id) do nothing;
+  insert into schools (name, default_lang, created_by) values (school_name, lang, auth.uid()) returning id into new_id;
+  insert into school_members (school_id, teacher_id, role) values (new_id, auth.uid(), 'owner');
+  return new_id;
+end $$;
+
+-- A teacher who opens an invite link joins that school as a teacher.
+create function join_school(code text, teacher_name text default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare sc uuid;
+begin
+  select id into sc from schools where invite_code = code;
+  if sc is null then raise exception 'Invalid invite code'; end if;
+  insert into teachers (id, name) values (auth.uid(), coalesce(teacher_name, 'Teacher'))
+    on conflict (id) do nothing;
+  insert into school_members (school_id, teacher_id, role) values (sc, auth.uid(), 'teacher')
+    on conflict do nothing;
+  return sc;
+end $$;
+
+grant execute on function create_school(text, text, text) to authenticated;
+grant execute on function join_school(text, text) to authenticated;
+
+create policy "teachers manage their students" on students
+  for all using (teaches(halaqa_id)) with check (teaches(halaqa_id));
+
+create policy "teachers manage their sessions" on sessions
+  for all using (teaches(halaqa_id)) with check (teaches(halaqa_id));
+
+create policy "teachers manage their session parts" on session_parts
+  for all using (exists (select 1 from sessions s where s.id = session_id and teaches(s.halaqa_id)))
+  with check (exists (select 1 from sessions s where s.id = session_id and teaches(s.halaqa_id)));
+
+create policy "teachers manage attendance" on attendance
+  for all using (exists (select 1 from students st where st.id = student_id and teaches(st.halaqa_id)))
+  with check (exists (select 1 from students st where st.id = student_id and teaches(st.halaqa_id)));
+
+create policy "teachers manage badges" on badges
+  for all using (exists (select 1 from students st where st.id = student_id and teaches(st.halaqa_id)))
+  with check (exists (select 1 from students st where st.id = student_id and teaches(st.halaqa_id)));
+
+-- ---------------------------------------------------------------------------
+-- Parents have no account. They call this function with the token from their link,
+-- and get back ONLY their own child's data (read-only).
+-- ---------------------------------------------------------------------------
+
+create function parent_view(token text) returns json language sql stable security definer set search_path = public as $$
+  select json_build_object(
+    'student', json_build_object('name', st.name, 'parent_lang', st.parent_lang),
+    'halaqa', json_build_object('id', h.id, 'name', h.name, 'program', h.program),
+    'school', (select json_build_object('name', sc.name) from schools sc where sc.id = h.school_id),
+    'sessions', coalesce((
+      select json_agg(x order by x.date desc, x.created_at desc) from (
+        select s.*, (select json_agg(p) from session_parts p where p.session_id = s.id) as parts
+        from sessions s where s.student_id = st.id
+        order by s.date desc, s.created_at desc
+      ) x
+    ), '[]'::json)
+  )
+  from students st join halaqat h on h.id = st.halaqa_id
+  where st.parent_token = token;
+$$;
+
+grant execute on function parent_view(text) to anon;

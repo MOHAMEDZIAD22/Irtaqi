@@ -1,0 +1,8 @@
+{
+  "name": "irtaqi",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node tools/check-i18n.mjs && node tools/test-parser.mjs"
+  }
+}

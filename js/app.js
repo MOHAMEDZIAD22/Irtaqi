@@ -1,0 +1,722 @@
+// Irtaqi main file: decides which page to show and wires up the buttons.
+//
+// Pages are chosen by the part of the address after "#" (called "hash routing").
+// GitHub Pages only serves files, so this lets one index.html act as many pages:
+//   #/                     home (list of halaqat)
+//   #/h/new                create a halaqa
+//   #/h/ID                 halaqa: students
+//   #/h/ID/record          record a session (voice or typing)
+//   #/h/ID/board           leaderboard
+//   #/h/ID/edit            edit halaqa (program + recitation parts)
+//   #/s/ID                 one student's page
+//   #/p/TOKEN              parent page (read-only)
+//   #/settings             language, backup
+
+import * as store from './store.js';
+import { t, getLang, setLang, applyLang } from './i18n.js';
+import { esc, todayISO, readNumber } from './util.js';
+import { SURAHS } from './surahs.js';
+import { parseTranscript } from './parser.js';
+import { voiceSupported, startListening } from './voice.js';
+import { leaderboard, sessionScore } from './stats.js';
+import { DEMO_MODE } from './config.js';
+
+const app = document.getElementById('app');
+
+// ---------- Small UI helpers ----------
+
+let toastTimer;
+function toast(message, isError = false) {
+  const el = document.getElementById('toast');
+  el.textContent = message;
+  el.className = isError ? 'show error' : 'show';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, isError ? 5000 : 2500);
+}
+
+// Lesson 3 (Ghiras v132-133): every unexpected error is shown, never silent.
+window.addEventListener('error', (e) => toast(`Error: ${e.message}`, true));
+window.addEventListener('unhandledrejection', (e) => toast(`Error: ${e.reason?.message || e.reason}`, true));
+
+const $ = (sel) => app.querySelector(sel);
+const $$ = (sel) => Array.from(app.querySelectorAll(sel));
+
+function surahName(num) {
+  const s = SURAHS[num - 1];
+  if (!s) return '';
+  return getLang() === 'ar' ? s[2] : s[1];
+}
+
+function formatDate(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const locale = getLang() === 'ar' ? 'ar' : 'en-US';
+  return new Date(y, m - 1, d).toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+function fmt(n) {
+  return n == null ? '' : String(Math.round(n * 10) / 10);
+}
+
+// One line describing a recited part, e.g. "Al-Mulk 1–15 · 90%"
+function describePart(p, program) {
+  const bits = [];
+  if (program === 'qaida') {
+    if (p.lesson != null) bits.push(`${t('lesson')} ${p.lesson}`);
+    if (p.page != null) bits.push(`${t('page')} ${p.page}`);
+  } else {
+    if (p.topic) bits.push(esc(p.topic));
+    if (p.surah) {
+      const range = p.fromAyah != null ? ` ${p.fromAyah}${p.toAyah != null ? `–${p.toAyah}` : ''}` : '';
+      bits.push(`${esc(surahName(p.surah))}${range}`);
+    }
+  }
+  if (p.score != null) bits.push(`${fmt(p.score)}%`);
+  const mistakes = [];
+  if (p.mistakesHifz) mistakes.push(`${p.mistakesHifz} ${t('hifzMistakesShort')}`);
+  if (p.mistakesTajweed) mistakes.push(`${p.mistakesTajweed} ${t('tajweedMistakesShort')}`);
+  if (mistakes.length) bits.push(mistakes.join(', '));
+  return bits.join(' · ');
+}
+
+function partLabel(part) {
+  return t(`part_${part}`);
+}
+
+function topbar(title, backHref) {
+  return `
+    <header class="topbar">
+      ${backHref ? `<a class="icon-btn" href="${backHref}" aria-label="${t('back')}">${getLang() === 'ar' ? '→' : '←'}</a>` : ''}
+      <h1><a href="#/">${esc(title)}</a></h1>
+      <a class="icon-btn" href="#/settings" aria-label="${t('settings')}">⚙︎</a>
+    </header>
+    ${DEMO_MODE ? `<div class="demo-banner">${t('demoBanner')}</div>` : ''}`;
+}
+
+const MIC_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>';
+
+// ---------- Router ----------
+
+let stopVoice = null;
+
+async function render() {
+  // Stop the microphone when leaving a page.
+  if (stopVoice) { stopVoice(); stopVoice = null; }
+
+  applyLang();
+  // First visit: ask for the language before anything else.
+  if (!getLang()) return renderWelcome();
+
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  window.scrollTo(0, 0);
+
+  // Lesson 2 (Ghiras v125, v139): load the data first, then draw. Each page checks
+  // that what it needs exists, and shows "Not found" instead of crashing.
+  try {
+    if (parts.length === 0) return await renderHome();
+    if (parts[0] === 'settings') return await renderSettings();
+    if (parts[0] === 'h' && parts[1] === 'new') return await renderHalaqaForm(null);
+    if (parts[0] === 'h' && parts[1]) {
+      const halaqa = await store.getHalaqa(parts[1]);
+      if (!halaqa) return renderNotFound();
+      if (parts[2] === 'record') return await renderRecord(halaqa, parts[3]);
+      if (parts[2] === 'board') return await renderBoard(halaqa, parts[3] || 'today');
+      if (parts[2] === 'edit') return await renderHalaqaForm(halaqa);
+      return await renderHalaqa(halaqa);
+    }
+    if (parts[0] === 's' && parts[1]) return await renderStudent(parts[1]);
+    if (parts[0] === 'p' && parts[1]) return await renderParent(parts[1]);
+    return renderNotFound();
+  } catch (err) {
+    console.error(err);
+    toast(err.message, true);
+  }
+}
+
+window.addEventListener('hashchange', render);
+
+function renderNotFound() {
+  app.innerHTML = `${topbar(t('appName'), '#/')}<main><p class="empty-state">${t('notFound')}</p></main>`;
+}
+
+// ---------- Welcome (language choice) ----------
+
+function renderWelcome() {
+  app.innerHTML = `
+    <div class="welcome">
+      <img class="logo" src="icons/icon.svg" alt="">
+      <h1>Irtaqi · ارتقِ</h1>
+      <p>Choose your language · اختر لغتك</p>
+      <div class="choice">
+        <button data-lang="en">English</button>
+        <button data-lang="ar">العربية</button>
+      </div>
+    </div>`;
+  $$('[data-lang]').forEach((b) => b.addEventListener('click', () => { setLang(b.dataset.lang); render(); }));
+}
+
+// ---------- Home ----------
+
+async function renderHome() {
+  const halaqat = await store.listHalaqat();
+  const cards = await Promise.all(halaqat.map(async (h) => {
+    const n = (await store.listStudents(h.id)).length;
+    return `
+      <a class="card" href="#/h/${h.id}">
+        <div class="row">
+          <div class="grow"><strong>${esc(h.name)}</strong><div class="muted">${n} ${t('students')}</div></div>
+          <span class="pill">${t(`prog_${h.program}`)}</span>
+        </div>
+      </a>`;
+  }));
+  app.innerHTML = `
+    ${topbar(t('appName'))}
+    <main>
+      <h2>${t('halaqat')}</h2>
+      ${cards.join('') || `<div class="empty-state">${t('noHalaqat')}</div>`}
+      <div class="btn-row">
+        <a class="btn" href="#/h/new">+ ${t('newHalaqa')}</a>
+        ${halaqat.length === 0 && DEMO_MODE ? `<button class="btn secondary" id="sample">${t('loadSample')}</button>` : ''}
+      </div>
+    </main>`;
+  $('#sample')?.addEventListener('click', async () => { await store.loadSample(); render(); });
+}
+
+// ---------- Create / edit halaqa ----------
+
+async function renderHalaqaForm(halaqa) {
+  const h = halaqa || { name: '', program: 'hifz', parts: ['new', 'near', 'far'] };
+  const partBox = (part) => `
+    <label class="check"><input type="checkbox" name="part" value="${part}" ${h.parts.includes(part) ? 'checked' : ''}> ${partLabel(part)}</label>`;
+  app.innerHTML = `
+    ${topbar(halaqa ? h.name : t('newHalaqa'), halaqa ? `#/h/${h.id}` : '#/')}
+    <main>
+      <form class="card" id="form">
+        <label for="name">${t('name')}</label>
+        <input type="text" id="name" required value="${esc(h.name)}" autocomplete="off">
+        <label for="program">${t('program')}</label>
+        <select id="program">
+          ${['hifz', 'tajweed', 'qaida'].map((p) => `<option value="${p}" ${h.program === p ? 'selected' : ''}>${t(`prog_${p}`)}</option>`).join('')}
+        </select>
+        <div id="parts-wrap">
+          <label>${t('parts')}</label>
+          <div class="muted small">${t('partsHelp')}</div>
+          ${partBox('new')}${partBox('near')}${partBox('far')}
+        </div>
+        <div class="btn-row">
+          <button class="btn" type="submit">${halaqa ? t('save') : t('create')}</button>
+          ${halaqa ? `<button class="btn danger" type="button" id="del">${t('delete')}</button>` : ''}
+        </div>
+      </form>
+    </main>`;
+
+  const showParts = () => { $('#parts-wrap').hidden = $('#program').value !== 'hifz'; };
+  $('#program').addEventListener('change', showParts);
+  showParts();
+
+  $('#form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = $('#name').value.trim();
+    if (!name) return;
+    let parts = $$('input[name="part"]:checked').map((c) => c.value);
+    if (!parts.length) parts = ['new'];
+    const saved = await store.saveHalaqa({ ...(halaqa || {}), name, program: $('#program').value, parts });
+    location.hash = `#/h/${saved.id}`;
+  });
+  $('#del')?.addEventListener('click', async () => {
+    if (!confirm(t('confirmDelete'))) return;
+    await store.deleteHalaqa(halaqa.id);
+    location.hash = '#/';
+  });
+}
+
+// ---------- Halaqa: students ----------
+
+function halaqaTabs(h, active) {
+  const tab = (key, href, label) => `<a href="${href}" class="${active === key ? 'active' : ''}">${label}</a>`;
+  return `<nav class="tabs">
+    ${tab('students', `#/h/${h.id}`, t('students'))}
+    ${tab('record', `#/h/${h.id}/record`, t('record'))}
+    ${tab('board', `#/h/${h.id}/board`, t('leaderboard'))}
+  </nav>`;
+}
+
+async function renderHalaqa(h) {
+  const students = await store.listStudents(h.id);
+  const sessions = await store.listSessionsForHalaqa(h.id);
+  const lastOf = (id) => sessions.filter((s) => s.studentId === id).sort((a, b) => b.date.localeCompare(a.date))[0];
+
+  const list = students
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((s) => {
+      const last = lastOf(s.id);
+      const score = last ? sessionScore(last) : null;
+      return `
+        <div class="card row">
+          <a class="grow" href="#/s/${s.id}" style="color:inherit;text-decoration:none">
+            <strong>${esc(s.name)}</strong>
+            <div class="muted small">${last ? `${t('lastSession')}: ${formatDate(last.date)}${score != null ? ` · ${fmt(score)}%` : ''}` : t('never')}</div>
+          </a>
+          <a class="icon-btn" href="#/h/${h.id}/record/${s.id}" aria-label="${t('record')}">🎙︎</a>
+        </div>`;
+    })
+    .join('');
+
+  app.innerHTML = `
+    ${topbar(h.name, '#/')}
+    <main>
+      ${halaqaTabs(h, 'students')}
+      <div class="row" style="margin-bottom:10px">
+        <span class="pill">${t(`prog_${h.program}`)}</span>
+        <span class="grow"></span>
+        <a class="btn secondary" href="#/h/${h.id}/edit">${t('edit')}</a>
+      </div>
+      ${list || `<div class="empty-state">${t('noStudents')}</div>`}
+      <form class="card" id="add">
+        <label for="sname">${t('addStudent')}</label>
+        <div class="row">
+          <input type="text" id="sname" class="grow" placeholder="${t('studentName')}" autocomplete="off" required>
+          <select id="slang" style="width:auto" aria-label="${t('parentLang')}">
+            <option value="en">EN</option><option value="ar">ع</option>
+          </select>
+          <button class="btn" type="submit">+</button>
+        </div>
+      </form>
+    </main>`;
+
+  $('#add').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = $('#sname').value.trim();
+    if (!name) return;
+    await store.saveStudent({ name, halaqaId: h.id, parentLang: $('#slang').value });
+    render();
+  });
+}
+
+// ---------- Record a session (voice + form) ----------
+
+function surahOptions(selected) {
+  return `<option value=""></option>` + SURAHS.map(([n]) =>
+    `<option value="${n}" ${Number(selected) === n ? 'selected' : ''}>${n}. ${esc(surahName(n))}</option>`).join('');
+}
+
+// One number box. type="text" + inputmode="numeric" shows the number keyboard but
+// still accepts Arabic digits ١٢٣ (type="number" would reject them). Lesson 6.
+function numField(key, label, scope) {
+  return `<div><label>${label}</label><input type="text" inputmode="numeric" data-scope="${scope}" data-key="${key}"></div>`;
+}
+
+function partFields(program, scope) {
+  if (program === 'qaida') {
+    return `<div class="grid3">${numField('lesson', t('lesson'), scope)}${numField('page', t('page'), scope)}${numField('score', t('score'), scope)}</div>`;
+  }
+  const topic = program === 'tajweed'
+    ? `<label>${t('topic')}</label><input type="text" data-scope="${scope}" data-key="topic" autocomplete="off">` : '';
+  return `
+    ${topic}
+    <label>${t('surah')}</label>
+    <select data-scope="${scope}" data-key="surah">${surahOptions()}</select>
+    <div class="grid3">${numField('fromAyah', t('fromAyah'), scope)}${numField('toAyah', t('toAyah'), scope)}${numField('score', t('score'), scope)}</div>
+    <div class="grid2">
+      ${program === 'hifz' ? numField('mistakesHifz', t('mistakesHifz'), scope) : '<div></div>'}
+      ${numField('mistakesTajweed', t('mistakesTajweed'), scope)}
+    </div>`;
+}
+
+function nextFields(program) {
+  if (program === 'qaida') {
+    return `<div class="grid2">${numField('lesson', t('lesson'), 'next')}${numField('page', t('page'), 'next')}</div>`;
+  }
+  return `
+    <label>${t('surah')}</label>
+    <select data-scope="next" data-key="surah">${surahOptions()}</select>
+    <div class="grid2">${numField('fromAyah', t('fromAyah'), 'next')}${numField('toAyah', t('toAyah'), 'next')}</div>`;
+}
+
+async function renderRecord(h, preselectId) {
+  const students = (await store.listStudents(h.id)).sort((a, b) => a.name.localeCompare(b.name));
+  let voiceLang = getLang();
+
+  app.innerHTML = `
+    ${topbar(h.name, `#/h/${h.id}`)}
+    <main>
+      ${halaqaTabs(h, 'record')}
+      <section class="card voice">
+        <button class="mic" id="mic" aria-label="${t('tapToSpeak')}">${MIC_ICON}</button>
+        <div id="micHint" class="muted" style="margin-top:10px">${voiceSupported() ? t('tapToSpeak') : t('voiceNotSupported')}</div>
+        <div class="voice-lang" role="group">
+          <button data-vl="en" class="${voiceLang === 'en' ? 'active' : ''}">English</button>
+          <button data-vl="ar" class="${voiceLang === 'ar' ? 'active' : ''}">عربي</button>
+        </div>
+        <div class="transcript" id="transcript"></div>
+        <div class="muted small" style="margin-top:8px">${h.program === 'qaida' ? t('voiceExampleQaida') : t('voiceExample')}</div>
+      </section>
+
+      <h3>${t('typeInstead')}</h3>
+      <form class="card" id="form">
+        <div class="grid2">
+          <div>
+            <label for="student">${t('student')}</label>
+            <select id="student">
+              <option value="">${t('chooseStudent')}</option>
+              ${students.map((s) => `<option value="${s.id}" ${s.id === preselectId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div><label for="date">${t('date')}</label><input type="date" id="date" value="${todayISO()}"></div>
+        </div>
+
+        ${h.parts.map((p) => `
+          <div class="part-box">
+            ${h.parts.length > 1 || h.program === 'hifz' ? `<div class="part-title">${partLabel(p)}</div>` : ''}
+            ${partFields(h.program, `part:${p}`)}
+          </div>`).join('')}
+
+        <div class="grid2">${numField('akhlaq', t('akhlaq'), 'session')}<div></div></div>
+
+        <div class="part-box">
+          <div class="part-title">${t('nextTime')}</div>
+          ${nextFields(h.program)}
+        </div>
+
+        <label for="notes">${t('notes')}</label>
+        <textarea id="notes"></textarea>
+
+        <div class="btn-row"><button class="btn block" type="submit" id="save">${t('save')}</button></div>
+      </form>
+    </main>`;
+
+  let lastSource = 'text';
+
+  // ----- Voice -----
+  $$('[data-vl]').forEach((b) => b.addEventListener('click', () => {
+    voiceLang = b.dataset.vl;
+    $$('[data-vl]').forEach((x) => x.classList.toggle('active', x === b));
+  }));
+
+  $('#mic').addEventListener('click', () => {
+    if (!voiceSupported()) return toast(t('voiceNotSupported'), true);
+    if (stopVoice) { stopVoice(); return; }
+    $('#mic').classList.add('on');
+    $('#micHint').textContent = t('listening');
+    stopVoice = startListening({
+      lang: voiceLang,
+      onText: (text, isFinal) => {
+        $('#transcript').textContent = text;
+        if (isFinal && text) {
+          const parsed = parseTranscript(text, { halaqa: h, students });
+          if (parsed.found) {
+            fillForm(parsed);
+            lastSource = 'voice';
+            toast(t('voiceFilled'));
+          } else {
+            toast(t('voiceNothing'), true);
+          }
+        }
+      },
+      onEnd: () => {
+        stopVoice = null;
+        $('#mic')?.classList.remove('on');
+        if ($('#micHint')) $('#micHint').textContent = t('tapToSpeak');
+      },
+      onError: (err) => toast(`${t('voiceError')}: ${err}`, true),
+    });
+  });
+
+  function setField(scope, key, value) {
+    const el = $(`[data-scope="${scope}"][data-key="${key}"]`);
+    if (el && value != null) el.value = value;
+  }
+
+  function fillForm(parsed) {
+    if (parsed.studentId) $('#student').value = parsed.studentId;
+    if (parsed.akhlaq != null) setField('session', 'akhlaq', parsed.akhlaq);
+    for (const [part, data] of Object.entries(parsed.parts)) {
+      for (const [k, v] of Object.entries(data)) setField(`part:${part}`, k, v);
+    }
+    if (parsed.next) for (const [k, v] of Object.entries(parsed.next)) setField('next', k, v);
+  }
+
+  // ----- Save -----
+  function readScope(scope) {
+    const out = {};
+    $$(`[data-scope="${scope}"]`).forEach((el) => {
+      const key = el.dataset.key;
+      if (key === 'topic') { if (el.value.trim()) out.topic = el.value.trim(); return; }
+      const n = readNumber(el.value);
+      if (n != null) out[key] = n;
+    });
+    return out;
+  }
+
+  let saving = false;
+  $('#form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    // Lesson 5 (Ghiras v167-168): ignore a second tap while saving, so one tap = one record.
+    if (saving) return;
+    const studentId = $('#student').value;
+    if (!studentId) return toast(t('needStudent'), true);
+    saving = true;
+    $('#save').disabled = true;
+    try {
+      const parts = h.parts
+        .map((p) => ({ part: p, ...readScope(`part:${p}`) }))
+        .filter((p) => Object.keys(p).length > 1);
+      const next = readScope('next');
+      const akhlaq = readScope('session').akhlaq ?? null;
+      await store.saveSession({
+        studentId,
+        halaqaId: h.id,
+        date: $('#date').value || todayISO(),
+        parts,
+        akhlaq: akhlaq != null ? Math.max(0, Math.min(10, akhlaq)) : null,
+        next: Object.keys(next).length ? next : null,
+        notes: $('#notes').value.trim(),
+        source: lastSource,
+      });
+      const name = students.find((s) => s.id === studentId)?.name || '';
+      toast(`${t('saved')} · ${name}`);
+      // Clear the form for the next student, keep the date.
+      $$('[data-scope]').forEach((el) => { el.value = ''; });
+      $('#notes').value = '';
+      $('#student').value = '';
+      $('#transcript').textContent = '';
+      lastSource = 'text';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } finally {
+      saving = false;
+      $('#save').disabled = false;
+    }
+  });
+}
+
+// ---------- Leaderboard ----------
+
+function awardCards(board) {
+  const card = (label, row, value) => row
+    ? `<div class="card award"><div class="label">${label}</div><div class="who">${esc(row.student.name)}</div><div class="value">${value}</div></div>`
+    : `<div class="card award empty"><div class="label">${label}</div><div class="who">${t('noData')}</div></div>`;
+  return `<div class="awards">
+    ${card(`🏆 ${t('bestOverall')}`, board.overall, board.overall && `${fmt(board.overall.overall)} ${t('points')}`)}
+    ${card(`📖 ${t('bestRecitation')}`, board.recitation, board.recitation && `${fmt(board.recitation.recitation)}%`)}
+    ${card(`🌿 ${t('bestAkhlaq')}`, board.akhlaq, board.akhlaq && `${fmt(board.akhlaq.akhlaq)}/10`)}
+    ${card(`📈 ${t('mostImproved')}`, board.improved, board.improved && `${t('improvedBy')} +${fmt(board.improved.improvement)}%`)}
+  </div>`;
+}
+
+async function renderBoard(h, period) {
+  const students = await store.listStudents(h.id);
+  const sessions = await store.listSessionsForHalaqa(h.id);
+  const board = leaderboard(students, sessions, period === 'week' ? 'week' : 'today', todayISO());
+  app.innerHTML = `
+    ${topbar(h.name, `#/h/${h.id}`)}
+    <main>
+      ${halaqaTabs(h, 'board')}
+      <nav class="tabs">
+        <a href="#/h/${h.id}/board/today" class="${period !== 'week' ? 'active' : ''}">${t('today')}</a>
+        <a href="#/h/${h.id}/board/week" class="${period === 'week' ? 'active' : ''}">${t('thisWeek')}</a>
+      </nav>
+      ${awardCards(board)}
+    </main>`;
+}
+
+// ---------- Student page ----------
+
+function historyList(sessions, program, { canDelete }) {
+  return sessions.map((s) => `
+    <div class="session">
+      <div class="row">
+        <span class="date grow">${formatDate(s.date)}</span>
+        ${s.akhlaq != null ? `<span class="muted small">${t('akhlaqShort')} ${s.akhlaq}/10</span>` : ''}
+        ${canDelete ? `<button class="icon-btn" data-del="${s.id}" aria-label="${t('delete')}">✕</button>` : ''}
+      </div>
+      <ul>
+        ${(s.parts || []).map((p) => `<li>${p.part !== 'main' ? `<strong>${partLabel(p.part)}:</strong> ` : ''}${describePart(p, program)}</li>`).join('')}
+        ${s.next ? `<li class="muted"><strong>${t('nextTime')}:</strong> ${describePart(s.next, program)}</li>` : ''}
+      </ul>
+      ${s.notes ? `<div class="muted small">${esc(s.notes)}</div>` : ''}
+    </div>`).join('');
+}
+
+function parentUrl(student) {
+  return `${location.origin}${location.pathname}#/p/${student.parentToken}`;
+}
+
+async function renderStudent(id) {
+  const student = await store.getStudent(id);
+  if (!student) return renderNotFound();
+  const h = await store.getHalaqa(student.halaqaId);
+  if (!h) return renderNotFound();
+  const sessions = await store.listSessionsForStudent(id);
+
+  app.innerHTML = `
+    ${topbar(student.name, `#/h/${h.id}`)}
+    <main>
+      <div class="btn-row" style="margin-top:0;margin-bottom:12px">
+        <a class="btn" href="#/h/${h.id}/record/${student.id}">🎙︎ ${t('record')}</a>
+      </div>
+      <section class="card">
+        <strong>${t('parentLink')}</strong>
+        <div class="row" style="margin-top:8px">
+          <select id="plang" style="width:auto" aria-label="${t('parentLang')}">
+            <option value="en" ${student.parentLang === 'en' ? 'selected' : ''}>English</option>
+            <option value="ar" ${student.parentLang === 'ar' ? 'selected' : ''}>العربية</option>
+          </select>
+          <button class="btn secondary grow" id="copy">${t('copyLink')}</button>
+        </div>
+        ${DEMO_MODE ? `<div class="muted small" style="margin-top:6px">${t('parentLinkDemo')}</div>` : ''}
+      </section>
+      <section class="card">
+        <strong>${t('history')}</strong>
+        ${historyList(sessions, h.program, { canDelete: true }) || `<div class="muted">${t('never')}</div>`}
+      </section>
+      <button class="btn danger" id="delStudent">${t('delete')} · ${esc(student.name)}</button>
+    </main>`;
+
+  $('#plang').addEventListener('change', async (e) => {
+    await store.saveStudent({ ...student, parentLang: e.target.value });
+  });
+  $('#copy').addEventListener('click', async () => {
+    const url = parentUrl(student);
+    try { await navigator.clipboard.writeText(url); toast(t('copied')); }
+    catch { prompt(t('parentLink'), url); }
+  });
+  $$('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm(t('confirmDelete'))) return;
+    await store.deleteSession(b.dataset.del);
+    render();
+  }));
+  $('#delStudent').addEventListener('click', async () => {
+    if (!confirm(t('confirmDelete'))) return;
+    await store.deleteStudent(student.id);
+    location.hash = `#/h/${h.id}`;
+  });
+}
+
+// ---------- Parent page (read-only) ----------
+
+// The whole journey since the first session: when it started, how many sessions,
+// average score, and how many different surahs (or qaida lessons) were recited.
+function progressSummary(sessions, program) {
+  const first = sessions[sessions.length - 1].date;
+  const scores = sessions.map(sessionScore).filter((x) => x != null);
+  const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
+  const covered = new Set();
+  for (const s of sessions) {
+    for (const p of s.parts || []) {
+      if (program === 'qaida') { if (p.lesson != null) covered.add(p.lesson); }
+      else if (p.surah) covered.add(p.surah);
+    }
+  }
+  const stat = (value, label) => `<div class="card award" style="padding:12px 6px"><div class="who" style="margin:0">${value}</div><div class="label">${label}</div></div>`;
+  return `
+    <section style="margin-bottom:12px">
+      <div class="muted small" style="margin-bottom:6px">${t('since')} ${formatDate(first)}</div>
+      <div class="awards" style="grid-template-columns:1fr 1fr 1fr">
+        ${stat(sessions.length, t('sessionsCount'))}
+        ${stat(avg != null ? `${fmt(avg)}%` : '–', t('averageScore'))}
+        ${stat(covered.size, program === 'qaida' ? t('lessonsCovered') : t('surahsCovered'))}
+      </div>
+    </section>`;
+}
+
+async function renderParent(token) {
+  const student = await store.getStudentByToken(token);
+  if (!student) return renderNotFound();
+  const h = await store.getHalaqa(student.halaqaId);
+  if (!h) return renderNotFound();
+  const sessions = await store.listSessionsForStudent(student.id);
+  const latest = sessions[0];
+  const homework = sessions.find((s) => s.next)?.next;
+
+  const all = await store.listSessionsForHalaqa(h.id);
+  const board = leaderboard(await store.listStudents(h.id), all, 'week', todayISO());
+  const won = [
+    ['bestOverall', board.overall], ['bestRecitation', board.recitation],
+    ['bestAkhlaq', board.akhlaq], ['mostImproved', board.improved],
+  ].filter(([, row]) => row && row.student.id === student.id).map(([k]) => t(k));
+
+  app.innerHTML = `
+    <header class="topbar"><h1>${t('appName')}</h1></header>
+    <main>
+      <h2>${t('progressOf')} ${esc(student.name)}</h2>
+      <div class="muted" style="margin-bottom:12px">${esc(h.name)} · ${t(`prog_${h.program}`)}</div>
+      ${won.length ? `<section class="card"><strong>🏆 ${t('awards')}</strong><div>${won.map((w) => `<span class="pill" style="margin:6px 4px 0 0">${w}</span>`).join('')}</div></section>` : ''}
+      ${sessions.length ? progressSummary(sessions, h.program) : ''}
+      ${homework ? `<section class="card"><strong>${t('homework')}</strong><div style="margin-top:4px">${describePart(homework, h.program)}</div></section>` : ''}
+      <section class="card">
+        <strong>${t('history')}</strong>
+        ${latest ? historyList(sessions, h.program, { canDelete: false }) : `<div class="muted">${t('never')}</div>`}
+      </section>
+      <p class="muted small" style="text-align:center">${t('readOnly')}</p>
+    </main>`;
+}
+
+// ---------- Settings ----------
+
+async function renderSettings() {
+  const lang = getLang();
+  app.innerHTML = `
+    ${topbar(t('settings'), '#/')}
+    <main>
+      <section class="card">
+        <strong>${t('language')}</strong>
+        <div class="btn-row">
+          <button class="btn ${lang === 'en' ? '' : 'secondary'}" data-lang="en">English</button>
+          <button class="btn ${lang === 'ar' ? '' : 'secondary'}" data-lang="ar">العربية</button>
+        </div>
+      </section>
+      ${DEMO_MODE ? `
+      <section class="card">
+        <div class="btn-row" style="margin-top:0">
+          <button class="btn secondary" id="export">${t('exportData')}</button>
+          <label class="btn secondary" style="margin:0">${t('importData')}<input type="file" id="import" accept="application/json" hidden></label>
+          <button class="btn secondary" id="sample">${t('loadSample')}</button>
+          <button class="btn danger" id="reset">${t('resetData')}</button>
+        </div>
+      </section>` : ''}
+      <p class="muted small" style="text-align:center">Irtaqi · ${document.documentElement.dataset.version || ''}</p>
+    </main>`;
+
+  $$('[data-lang]').forEach((b) => b.addEventListener('click', () => { setLang(b.dataset.lang); render(); }));
+  $('#export')?.addEventListener('click', async () => {
+    const blob = new Blob([await store.exportAll()], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `irtaqi-backup-${todayISO()}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+  $('#import')?.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    await store.importAll(await file.text());
+    toast(t('saved'));
+    location.hash = '#/';
+  });
+  $('#sample')?.addEventListener('click', async () => { await store.loadSample(); location.hash = '#/'; });
+  $('#reset')?.addEventListener('click', async () => {
+    if (!confirm(t('confirmReset'))) return;
+    await store.resetAll();
+    location.hash = '#/';
+    render();
+  });
+}
+
+// ---------- Service worker: offline + auto-update (lesson 8, Ghiras v146) ----------
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    reg.update();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update(); });
+  }).catch((e) => console.warn('SW failed', e));
+  // When a NEW version takes over, reload once so the teacher sees it.
+  // (On the very first visit there is no old version, so no reload.)
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloaded || !hadController) return;
+    reloaded = true;
+    location.reload();
+  });
+}
+
+render();
