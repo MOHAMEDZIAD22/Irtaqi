@@ -11,12 +11,19 @@
 //   supabase secrets set OPENAI_CHAT_MODEL=<a current small OpenAI chat model>
 // Deploy:
 //   supabase functions deploy parse-recitation
-// Supabase checks the teacher's login token before this code runs (verify JWT is on by default),
-// so strangers cannot use your AI credit.
+// Who can use it (so strangers cannot spend your AI credit):
+//   - Supabase checks the login token before this code runs (verify JWT stays ON), AND
+//   - the user must be a teacher in a school (anyone can make an account, not anyone is a teacher), AND
+//   - each teacher has a daily limit (AI_DAILY_LIMIT, default 60), counted in the ai_usage table.
+// Error details from OpenAI are only written to the function logs, never sent to the browser.
 
 const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY');
 const CHAT_MODEL = Deno.env.get('OPENAI_CHAT_MODEL');
 const TRANSCRIBE_MODEL = Deno.env.get('OPENAI_TRANSCRIBE_MODEL') ?? 'whisper-1';
+const DAILY_LIMIT = Number(Deno.env.get('AI_DAILY_LIMIT') ?? '60');
+
+import { createClient } from 'npm:@supabase/supabase-js@2';
+const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -29,9 +36,17 @@ function json(body: unknown, status = 200) {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
-  if (!OPENAI_API_KEY || !CHAT_MODEL) return json({ error: 'Server is missing OPENAI_API_KEY or OPENAI_CHAT_MODEL' }, 500);
+  if (!OPENAI_API_KEY || !CHAT_MODEL) return json({ error: 'AI voice is not set up' }, 503);
 
   try {
+    // Only teachers of a school, and only up to the daily limit.
+    const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+    const { data: who } = await admin.auth.getUser(jwt);
+    if (!who?.user) return json({ error: 'Not signed in' }, 401);
+    const { data: allowed, error: quotaErr } = await admin.rpc('ai_take', { uid: who.user.id, max_per_day: DAILY_LIMIT });
+    if (quotaErr) { console.error('quota check failed', quotaErr.message); return json({ error: 'Server error' }, 500); }
+    if (!allowed) return json({ error: 'limit' }, 429);
+
     const form = await req.formData();
     const audio = form.get('audio');
     // context = { program: 'hifz', parts: ['new','near','far'], students: [{id, name}] }
@@ -50,7 +65,7 @@ Deno.serve(async (req) => {
       headers: { Authorization: `Bearer ${OPENAI_API_KEY}` },
       body: sttForm,
     });
-    if (!stt.ok) return json({ error: `Transcription failed: ${await stt.text()}` }, 502);
+    if (!stt.ok) { console.error('transcription failed', stt.status, await stt.text()); return json({ error: 'Voice service failed' }, 502); }
     const { text } = await stt.json();
 
     // 2. Text -> structured fields
@@ -76,13 +91,14 @@ If the teacher did not say something, use null. Never guess.`;
         ],
       }),
     });
-    if (!chat.ok) return json({ error: `AI failed: ${await chat.text()}` }, 502);
+    if (!chat.ok) { console.error('AI failed', chat.status, await chat.text()); return json({ error: 'Voice service failed' }, 502); }
     const data = await chat.json();
     const parsed = JSON.parse(data.choices?.[0]?.message?.content ?? '{}');
 
     // The audio is not saved anywhere: it only lived in memory for this request.
     return json({ transcript: text, ...parsed });
   } catch (e) {
-    return json({ error: String(e) }, 500);
+    console.error('parse-recitation failed', String(e));
+    return json({ error: 'Server error' }, 500);
   }
 });

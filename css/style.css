@@ -391,3 +391,10 @@ hr.soft { border: 0; border-top: 1px solid var(--line, #e5e3dc); margin: 14px 0;
 /* no lonely card at the end of the report summary */
 .rep-stats > :last-child:nth-child(3n+1) { grid-column: 1 / -1; }
 .rep-stats > :last-child:nth-child(3n+2) { grid-column: span 2; }
+/* small text button, used for "new parent link" */
+.linkish { background: none; border: 0; padding: 0; color: var(--muted); text-decoration: underline; cursor: pointer; font: inherit; }
+.linkish.small { font-size: 13px; }
+.privacy h2 { margin-top: 0; }
+.privacy ul { padding-inline-start: 20px; margin: 6px 0; }
+.privacy li { margin: 4px 0; }
+.privacy p { line-height: 1.7; }

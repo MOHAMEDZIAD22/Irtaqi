@@ -169,6 +169,15 @@ export async function listAttendanceForHalaqa(halaqaId, fromDate) {
   return data.attendance.filter((a) => ids.has(a.studentId) && a.date >= fromDate);
 }
 
+export async function resetParentLink(studentId) {
+  const data = load();
+  const st = data.students.find((s) => s.id === studentId);
+  if (!st) throw new Error('errGeneric');
+  st.parentToken = newToken();
+  persist(data);
+  return st.parentToken;
+}
+
 export async function parentAck(token) {
   const data = load();
   const st = data.students.find((s) => s.parentToken === token);

@@ -8,7 +8,7 @@
 //   else can send notifications to parents.
 // - The private notification key lives only in the app_secrets table, which has no
 //   policies: only this function (service role) can read it.
-// - Phones that removed the app (push service answers 404/410) are cleaned from the list.
+// - Phones that removed the app (push service answers 404/410) are marked and skipped from then on.
 
 import webpush from 'npm:web-push@3.6.7';
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -79,7 +79,8 @@ Deno.serve(async (req) => {
     if (!studentId || !messages?.en) return json({ error: 'Missing studentId or messages' }, 400);
     if (!(await teacherMayNotify(who.user.id, studentId))) return json({ error: 'Not allowed' }, 403);
 
-    const { data: subs } = await admin.from('push_subscriptions').select('*').eq('student_id', studentId);
+    // Phones that subscribed with an old (reset) parent link are skipped.
+    const { data: subs } = await admin.from('push_subscriptions').select('*').eq('student_id', studentId).is('revoked_at', null);
     webpush.setVapidDetails('mailto:irtaqi@users.noreply.github.com', k.publicKey, k.privateKey);
     let sent = 0;
     for (const sub of subs || []) {
@@ -94,12 +95,14 @@ Deno.serve(async (req) => {
       } catch (e) {
         // deno-lint-ignore no-explicit-any
         const code = (e as any)?.statusCode;
-        if (code === 404 || code === 410) await admin.from('push_subscriptions').delete().eq('id', sub.id);
+        // Mark, don't delete (project rule: code never deletes rows).
+        if (code === 404 || code === 410) await admin.from('push_subscriptions').update({ revoked_at: new Date().toISOString() }).eq('id', sub.id);
         else console.error('push failed', code, String(e));
       }
     }
     return json({ sent, phones: subs?.length || 0 });
   } catch (e) {
-    return json({ error: String(e) }, 500);
+    console.error('notify failed', String(e));
+    return json({ error: 'Server error' }, 500);
   }
 });

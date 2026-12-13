@@ -22,6 +22,7 @@ import { leaderboard, sessionScore, starsTotal, weeklyStars } from './stats.js';
 import { hifzProgress, qaidaProgress, pagesBetween, revisionDue, QURAN } from './progress.js';
 import { isDemo, setDemo, SUPABASE_URL } from './config.js';
 import { downloadBackup } from './backup.js';
+import { privacyHtml } from './screens/privacy.js';
 
 const hasOnline = () => Boolean(SUPABASE_URL);
 
@@ -280,6 +281,8 @@ async function render() {
   // Lesson 2 (Ghiras v125, v139): load the data first, then draw. Each page checks
   // that what it needs exists, and shows "Not found" instead of crashing.
   try {
+    // Privacy page: open to everyone, no account needed.
+    if (parts[0] === 'privacy') return renderPrivacy();
     // Parents never need an account.
     if (parts[0] === 'p' && parts[1] && parts[2] === 'cert') return await renderParentCertificate(parts[1], parts[3], parts[4], parts[5]);
     if (parts[0] === 'p' && parts[1] && parts[2] === 'report') return await renderParentReport(parts[1], parts[3] || todayISO().slice(0, 7));
@@ -385,6 +388,7 @@ function renderAuth(mode) {
           ${signup ? '' : `<a href="#" id="forgot">${t('forgotPassword')}</a>`}
           <a href="#" id="demo">${t('tryDemo')}</a>
         </div>
+        <p class="muted small" style="text-align:center;margin:10px 0 0"><a href="#/privacy">${t('privacy')}</a></p>
       </form>
       <div class="choice" style="margin-top:14px;max-width:360px">
         <button data-lang="${getLang() === 'ar' ? 'en' : 'ar'}" style="min-height:40px;font-size:16px">${getLang() === 'ar' ? 'English' : 'العربية'}</button>
@@ -1662,6 +1666,12 @@ function historyList(sessions, program, { canDelete }) {
     </div>`).join('');
 }
 
+function renderPrivacy() {
+  app.innerHTML = `
+    ${topbar(t('privacy'), history.length > 1 ? 'javascript:history.back()' : '#/')}
+    <main><section class="card privacy">${privacyHtml(getLang())}</section></main>`;
+}
+
 function parentUrl(student) {
   return `${location.origin}${location.pathname}#/p/${student.parentToken}`;
 }
@@ -1709,6 +1719,7 @@ async function renderStudent(id) {
           <button class="btn secondary grow" id="copy">${t('copyLink')}</button>
         </div>
         ${isDemo() ? `<div class="muted small" style="margin-top:6px">${t('parentLinkDemo')}</div>` : ''}
+        <button class="linkish small" id="resetLink" style="margin-top:8px">↻ ${t('resetLink')}</button>
       </section>
       ${testsCard(sessions)}
       ${fold(`🗂 ${t('history')} (${sessions.length})`, historyList(sessions, h.program, { canDelete: true }) || `<div class="muted">${t('never')}</div>`)}
@@ -1739,6 +1750,16 @@ async function renderStudent(id) {
     const url = parentUrl(student);
     try { await navigator.clipboard.writeText(url); toast(t('copied')); }
     catch { prompt(t('parentLink'), url); }
+  });
+  $('#resetLink').addEventListener('click', async () => {
+    if (!confirm(t('resetLinkConfirm'))) return;
+    try {
+      const token = await store.resetParentLink(student.id);
+      const url = parentUrl({ ...student, parentToken: token });
+      try { await navigator.clipboard.writeText(url); toast(t('resetLinkDone')); }
+      catch { prompt(t('parentLink'), url); }
+      render();
+    } catch (e) { toast(friendlyError(e), true); }
   });
   $$('[data-del]').forEach((b) => b.addEventListener('click', async () => {
     if (!confirm(t('confirmDelete'))) return;
@@ -1856,7 +1877,7 @@ async function renderParent(token) {
       ${testsCard(sessions)}
       ${fold(`🗂 ${t('history')} (${sessions.length})`, sessions.length ? historyList(sessions, h.program, { canDelete: false }) : `<div class="muted">${t('never')}</div>`)}
       <div class="btn-row" style="justify-content:center"><button class="btn" id="ack">${localStorage.getItem(`irtaqi.ack.${token}`) === todayISO() ? `✓ ${t('ackDone')}` : `✓ ${t('ackButton')}`}</button></div>
-      <p class="muted small" style="text-align:center">${t('readOnly')}</p>
+      <p class="muted small" style="text-align:center">${t('readOnly')} · <a href="#/privacy">${t('privacy')}</a></p>
     </main>`;
   $('#notifyBtn')?.addEventListener('click', async () => {
     $('#notifyBtn').disabled = true;
@@ -1916,7 +1937,7 @@ async function renderSettings() {
           <button class="btn danger" id="reset">${t('resetData')}</button>
         </div>`) : ''}
       ${installCard({ force: true }).replace('id="installCard"', 'id="installCard" data-force="1"')}
-      <p class="muted small" style="text-align:center">Irtaqi · ${document.documentElement.dataset.version || ''}</p>
+      <p class="muted small" style="text-align:center"><a href="#/privacy">${t('privacy')}</a> · Irtaqi · ${document.documentElement.dataset.version || ''}</p>
     </main>`;
   wireInstallCard();
 

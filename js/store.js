@@ -30,6 +30,7 @@ export const clearAttendance = call('clearAttendance');
 export const listAttendanceForStudent = call('listAttendanceForStudent');
 export const listAttendanceForHalaqa = call('listAttendanceForHalaqa');
 export const parentAck = call('parentAck');
+export const resetParentLink = call('resetParentLink');
 export const lastSeen = call('lastSeen');
 export const pushSubscribe = call('pushSubscribe');
 export const notifyParent = call('notifyParent');

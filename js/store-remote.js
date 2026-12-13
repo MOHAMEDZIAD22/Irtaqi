@@ -397,6 +397,12 @@ export async function listAttendanceForHalaqa(halaqaId, fromDate) {
 
 // ---------- "I have seen it" from parents ----------
 
+// New secret link for a parent. The old link stops working, and phones that turned on
+// notifications with it stop getting them. Returns the new token.
+export async function resetParentLink(studentId) {
+  return check(await (await db()).rpc('reset_parent_link', { sid: studentId }));
+}
+
 export async function parentAck(token) {
   return check(await (await db()).rpc('parent_ack', { token }));
 }
