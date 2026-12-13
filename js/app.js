@@ -750,36 +750,99 @@ async function renderCertificate(studentId, awardKey, period, langArg) {
   const h = await store.getHalaqa(student.halaqaId);
   if (!h) return renderNotFound();
   const school = isDemo() ? null : await store.account.currentSchool();
-  // The certificate is written in the parent's language unless the teacher switches it.
+  // Written in the parent's language unless the teacher switches it.
   const lang = langArg === 'ar' || langArg === 'en' ? langArg : (student.parentLang || 'en');
   const L = (k) => tIn(lang, k);
   const end = new Date();
   const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - 6);
-  const fmtD = (d) => d.toLocaleDateString(lang === 'ar' ? 'ar' : 'en-US', { day: 'numeric', month: 'long', year: 'numeric' });
+  const loc = lang === 'ar' ? 'ar' : 'en-US';
+  const fmtD = (d) => d.toLocaleDateString(loc, { day: 'numeric', month: 'long', year: 'numeric' });
+  let hijri = '';
+  try {
+    hijri = new Intl.DateTimeFormat(`${loc}-u-ca-islamic-umalqura`, { day: 'numeric', month: 'long', year: 'numeric' }).format(end);
+  } catch { /* older browsers: no Hijri date */ }
   const when = period === 'week' ? `${L('certWeek')} ${fmtD(start)} – ${fmtD(end)}` : fmtD(end);
+  // Avoid "Halaqa Halaqa Al-Fajr" when the name already says it.
+  const hasWord = h.name.toLowerCase().includes(L('certInHalaqa').toLowerCase());
+  const place = `${hasWord ? '' : `${L('certInHalaqa')} `}${esc(h.name)}${school ? ` · ${esc(school.name)}` : ''}`;
+  const q = lang === 'ar' ? ['«', '»'] : ['“', '”'];
+  const serial = `IRQ-${dateToISO(end).replace(/-/g, '')}-${student.id.replace(/[^a-z0-9]/gi, '').slice(-4).toUpperCase()}`;
 
   app.innerHTML = `
     <div class="no-print">${topbar(t('certificate'), `#/h/${h.id}/board/${period}`)}</div>
-    <main>
+    <main class="cert-page">
       <div class="btn-row no-print" style="margin-top:0;margin-bottom:12px">
         <button class="btn" id="print">${t('printCert')}</button>
         <a class="btn secondary" href="#/cert/${student.id}/${awardKey}/${period}/${lang === 'ar' ? 'en' : 'ar'}">${lang === 'ar' ? 'English' : 'العربية'}</a>
       </div>
+      <div class="no-print muted small" style="margin-bottom:10px">${t('certTip')}</div>
       <div class="certificate" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" lang="${lang}">
-        <img src="icons/icon.svg" alt="" class="cert-logo">
-        <div class="cert-title">${L('certTitle')}</div>
-        <div class="cert-line">${L('certPresented')}</div>
-        <div class="cert-name">${esc(student.name)}</div>
-        <div class="cert-line">${L('certFor')}</div>
-        <div class="cert-award">${L(awardKey)}</div>
-        <div class="cert-line">${when}</div>
-        <div class="cert-line">${esc(h.name)}${school ? ` · ${esc(school.name)}` : ''}</div>
-        <div class="cert-quote">${L('certHadith')}</div>
-        <div class="cert-sign"><span>${L('certTeacher')}</span><span>Irtaqi · ارتقِ</span></div>
+        ${CERT_FRAME}
+        <div class="cert-body">
+          <div class="cert-basmala">${L('certBasmala')}</div>
+          <div class="cert-title">${L('certTitle')}</div>
+          <div class="cert-line">${L('certPresented')}</div>
+          <div class="cert-name">${esc(student.name)}</div>
+          <div class="cert-line">${L('certFor')} <span class="cert-award">${q[0]}${L(awardKey)}${q[1]}</span></div>
+          <div class="cert-line">${place}</div>
+          <div class="cert-line small">${when}</div>
+          <div class="cert-quote">${L('certHadith')}</div>
+          <div class="cert-dua">${L('certDua')}</div>
+          <div class="cert-foot">
+            <div class="cert-sig"><div class="cert-sig-line"></div>${L('certTeacher')}</div>
+            <div class="cert-seal"><img src="icons/icon.svg" alt=""></div>
+            <div class="cert-sig"><div class="cert-sig-line"></div>${L('certDirector')}</div>
+          </div>
+          <div class="cert-meta">${fmtD(end)}${hijri ? ` · ${hijri}` : ''} · ${serial}</div>
+        </div>
       </div>
     </main>`;
   $('#print').addEventListener('click', () => window.print());
 }
+
+// The ornamental frame: a dark band filled with eight-point Islamic stars,
+// fine gold rules, and a rosette in each corner. Drawn in SVG so it prints sharply.
+const STAR8 = (cx, cy, r) => {
+  const pts = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (Math.PI / 8) * i - Math.PI / 2;
+    const rr = i % 2 ? r * 0.55 : r;
+    pts.push(`${(cx + rr * Math.cos(a)).toFixed(1)},${(cy + rr * Math.sin(a)).toFixed(1)}`);
+  }
+  return pts.join(' ');
+};
+const ROSETTE = (cx, cy) => `
+  <g transform="translate(${cx} ${cy})">
+    <circle r="36" fill="var(--primary)" stroke="#c9a24d" stroke-width="3"/>
+    <polygon points="${STAR8(0, 0, 29)}" fill="#c9a24d"/>
+    <polygon points="${STAR8(0, 0, 14)}" fill="var(--primary)" transform="rotate(22.5)"/>
+    <circle r="6" fill="#c9a24d"/>
+  </g>`;
+const CERT_FRAME = `
+  <svg class="cert-frame" viewBox="0 0 1414 1000" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <pattern id="cert-stars" width="40" height="40" patternUnits="userSpaceOnUse">
+        <rect width="40" height="40" fill="var(--primary)"/>
+        <rect x="11" y="11" width="18" height="18" fill="none" stroke="#c9a24d" stroke-width="1.6"/>
+        <rect x="11" y="11" width="18" height="18" fill="none" stroke="#c9a24d" stroke-width="1.6" transform="rotate(45 20 20)"/>
+        <circle cx="20" cy="20" r="2.6" fill="#c9a24d"/>
+        <circle cx="0" cy="0" r="1.8" fill="#c9a24d"/><circle cx="40" cy="0" r="1.8" fill="#c9a24d"/>
+        <circle cx="0" cy="40" r="1.8" fill="#c9a24d"/><circle cx="40" cy="40" r="1.8" fill="#c9a24d"/>
+      </pattern>
+      <radialGradient id="cert-paper" cx="50%" cy="45%" r="70%">
+        <stop offset="0" stop-color="#fffdf6"/><stop offset="1" stop-color="#f3ead3"/>
+      </radialGradient>
+    </defs>
+    <rect width="1414" height="1000" fill="url(#cert-paper)"/>
+    <path fill="url(#cert-stars)" fill-rule="evenodd"
+      d="M20 20H1394V980H20Z M60 60V940H1354V60Z"/>
+    <rect x="20" y="20" width="1374" height="960" fill="none" stroke="#c9a24d" stroke-width="4"/>
+    <rect x="60" y="60" width="1294" height="880" fill="none" stroke="#c9a24d" stroke-width="4"/>
+    <rect x="76" y="76" width="1262" height="848" fill="none" stroke="#c9a24d" stroke-width="1.5"/>
+    <rect x="84" y="84" width="1246" height="832" fill="none" stroke="var(--primary)" stroke-width="0.8" opacity="0.5"/>
+    ${ROSETTE(40, 40)}${ROSETTE(1374, 40)}${ROSETTE(40, 960)}${ROSETTE(1374, 960)}
+    <g opacity="0.035" transform="translate(707 500)"><polygon points="${STAR8(0, 0, 330)}" fill="var(--primary)"/></g>
+  </svg>`;
 
 // ---------- Student page ----------
 

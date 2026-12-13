@@ -2,7 +2,7 @@
 //
 // Lesson 8 (Ghiras v146-147): RAISE VERSION WITH EVERY CHANGE.
 // A new VERSION makes the browser install the new files; app.js then reloads the page once.
-const VERSION = 'irtaqi-v1.3.0';
+const VERSION = 'irtaqi-v1.3.1';
 
 const FILES = [
   './',
@@ -21,6 +21,8 @@ const FILES = [
   'js/voice.js',
   'manifest.webmanifest',
   'icons/icon.svg',
+  'fonts/Amiri-Regular.woff2',
+  'fonts/Amiri-Bold.woff2',
   'icons/icon-180.png',
   'icons/icon-192.png',
   'icons/icon-512.png',
