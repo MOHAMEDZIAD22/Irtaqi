@@ -21,6 +21,7 @@ import { voiceSupported, startListening } from './voice.js';
 import { leaderboard, sessionScore, starsTotal, weeklyStars } from './stats.js';
 import { hifzProgress, qaidaProgress, pagesBetween, revisionDue, QURAN } from './progress.js';
 import { isDemo, setDemo, SUPABASE_URL } from './config.js';
+import { downloadBackup } from './backup.js';
 
 const hasOnline = () => Boolean(SUPABASE_URL);
 
@@ -480,6 +481,39 @@ function renderOnboarding() {
   $('#logout').addEventListener('click', async () => { await store.account.signOut(); render(); });
 }
 
+// ---------- Backup to Excel ----------
+
+function backupCard() {
+  return `
+    <section class="card">
+      <strong>💾 ${t('backupTitle')}</strong>
+      <div class="muted small">${t('backupHelp')}</div>
+      <div class="btn-row"><button class="btn" id="backupBtn">⬇︎ ${t('backupButton')}</button></div>
+    </section>`;
+}
+
+function wireBackup(schoolName) {
+  $('#backupBtn')?.addEventListener('click', async () => {
+    const btn = $('#backupBtn');
+    btn.disabled = true;
+    btn.textContent = t('backupWorking');
+    try {
+      const n = await downloadBackup({
+        lang: getLang(),
+        schoolName,
+        parentUrlOf: parentUrl,
+        labels: { program: (x) => t(`prog_${x}`), part: (x) => t(`part_${x}`), att: (x) => t(`att_${x}`) },
+      });
+      toast(t('backupDone').replace('{n}', n.recitations));
+    } catch (e) {
+      toast(`${t('backupFailed')} (${e.message})`, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = `⬇︎ ${t('backupButton')}`;
+    }
+  });
+}
+
 // ---------- School page: invite link + teachers ----------
 
 async function renderSchool(school) {
@@ -514,6 +548,7 @@ async function renderSchool(school) {
         <strong>${t('switchSchool')}</strong>
         ${schools.map((x) => `<button class="btn ${x.id === school.id ? '' : 'secondary'} block" style="margin-top:8px" data-school="${x.id}">${esc(x.name)}</button>`).join('')}
       </section>` : ''}
+      ${manager ? backupCard() : ''}
       <section class="card">
         <strong>${t('newSchool')}</strong>
         <div class="row" style="margin-top:8px">
@@ -522,6 +557,7 @@ async function renderSchool(school) {
         </div>
       </section>
     </main>`;
+  wireBackup(dn(school));
   $('#saveScAr')?.addEventListener('click', async () => {
     await store.account.saveSchoolArabicName(school.id, $('#scAr').value.trim());
     toast(t('saved'));
@@ -1012,7 +1048,9 @@ async function renderDashboard() {
     <main>
       <div class="muted" style="margin-bottom:10px">${school ? esc(dn(school)) + ' · ' : ''}${halaqat.length} ${t('halaqat')} · ${totalStudents} ${t('students')} · ${t('lastSevenDays')}</div>
       ${rows.map(card).join('') || `<div class="empty-state">${t('noHalaqat')}</div>`}
+      ${backupCard()}
     </main>`;
+  wireBackup(school ? dn(school) : 'Demo');
 }
 
 // ---------- Tests ----------
@@ -1779,6 +1817,7 @@ async function renderSettings() {
         <div class="muted small">${t('demoBanner')}</div>
         <div class="btn-row"><button class="btn" id="leaveDemo">${t('leaveDemo')}</button></div>
       </section>` : ''}
+      ${isDemo() ? backupCard() : ''}
       ${isDemo() ? `
       <section class="card">
         <div class="btn-row" style="margin-top:0">
@@ -1795,6 +1834,7 @@ async function renderSettings() {
 
   $$('[data-lang]').forEach((b) => b.addEventListener('click', () => { setLang(b.dataset.lang); render(); }));
   $('#logout')?.addEventListener('click', async () => { await store.account.signOut(); location.hash = '#/'; render(); });
+  wireBackup('Demo');
   $('#leaveDemo')?.addEventListener('click', () => { setDemo(false); location.hash = '#/'; render(); });
   $('#export')?.addEventListener('click', async () => {
     const blob = new Blob([await store.exportAll()], { type: 'application/json' });
