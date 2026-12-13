@@ -422,7 +422,8 @@ export async function getParentView(token) {
   const awards = check(await c.rpc('parent_awards', { token, today: todayISO() })) || [];
   return {
     student: { name: data.student.name, nameAr: data.student.name_ar || '', parentLang: data.student.parent_lang },
-    halaqa: { id: data.halaqa.id, name: data.halaqa.name, nameAr: data.halaqa.name_ar || '', program: data.halaqa.program, qaidaLessons: data.halaqa.qaida_lessons || 17 },
+    halaqa: { id: data.halaqa.id, name: data.halaqa.name, nameAr: data.halaqa.name_ar || '', program: data.halaqa.program, qaidaLessons: data.halaqa.qaida_lessons || 17, parts: data.halaqa.parts || ['main'] },
+    teachers: data.teachers || [],
     school: data.school?.name || '',
     sessions: (data.sessions || []).map(sessionToApp),
     attendance: data.attendance || [],

@@ -975,6 +975,27 @@ function testsCard(sessions) {
     </section>`;
 }
 
+// Words + stars for a score, like the paper reports teachers use.
+function rating(score) {
+  if (score == null) return '';
+  if (score >= 90) return `<span class="rate r3">${t('rate3')} ⭐⭐⭐</span>`;
+  if (score >= 80) return `<span class="rate r2">${t('rate2')} ⭐⭐</span>`;
+  if (score >= 65) return `<span class="rate r1">${t('rate1')} ⭐</span>`;
+  return `<span class="rate r0">${t('rate0')} 🔁</span>`;
+}
+const ratingStars = (score) => (score == null ? null : score >= 90 ? 3 : score >= 80 ? 2 : score >= 65 ? 1 : 0);
+
+// One cell of the day-by-day table: "From Al-Mulk 1 to Al-Mulk 15" + rating.
+function rangeText(p) {
+  if (p.lesson != null || p.page != null) {
+    return [p.lesson != null ? `${t('lesson')} ${p.lesson}` : '', p.page != null ? `${t('page')} ${p.page}` : ''].filter(Boolean).join(' · ');
+  }
+  if (!p.surah) return p.topic ? esc(p.topic) : '';
+  const name = esc(surahName(p.surah));
+  if (p.fromAyah == null) return name;
+  return t('fromTo').replace('{a}', `${name} (${p.fromAyah})`).replace('{b}', `${name} (${p.toAyah ?? p.fromAyah})`);
+}
+
 // ---------- Monthly report (for parents) ----------
 
 function monthName(ym) {
@@ -982,7 +1003,7 @@ function monthName(ym) {
   return new Date(y, m - 1, 1).toLocaleDateString(getLang() === 'ar' ? 'ar' : 'en-US', { month: 'long', year: 'numeric' });
 }
 
-function reportHtml({ student, h, school, sessions, attendance, ym, backHref, extraButtons = '', forParent = false }) {
+function reportHtml({ student, h, school, sessions, attendance, ym, backHref, extraButtons = '', forParent = false, teachers = [] }) {
   const from = `${ym}-01`;
   const [y, m] = ym.split('-').map(Number);
   const to = dateToISO(new Date(y, m, 0));
@@ -994,6 +1015,35 @@ function reportHtml({ student, h, school, sessions, attendance, ym, backHref, ex
   const akAvg = ak.length ? ak.reduce((a, b) => a + b, 0) / ak.length : null;
   const count = (k) => att.filter((a) => a.status === k).length;
   const tests = inMonth.filter((s) => s.kind === 'test');
+  const rate = att.length ? Math.round(((count('present') + count('late')) / att.length) * 100) : null;
+  const partsUsed = h.program === 'hifz' ? (h.parts && h.parts.length ? h.parts : ['new']) : ['main'];
+  // Average rating (out of 3 stars) for each part, like "average new memorization".
+  const partAvg = (part) => {
+    const st = inMonth.flatMap((s) => (s.parts || []).filter((p) => p.part === part)).map((p) => ratingStars(p.score)).filter((x) => x != null);
+    return st.length ? st.reduce((a, b) => a + b, 0) / st.length : null;
+  };
+  // Cumulative session number (#72, #73 …), counted over all of the student's sessions.
+  const ordered = [...sessions].sort((a, b) => (a.date + (a.createdAt || '')).localeCompare(b.date + (b.createdAt || '')));
+  const number = new Map(ordered.map((s, i) => [s.id, i + 1]));
+  const days = [...new Set([...inMonth.map((s) => s.date), ...att.map((a) => String(a.date))])].sort();
+  const weekday = (iso) => { const [yy, mm, dd] = iso.split('-').map(Number); return new Date(yy, mm - 1, dd).toLocaleDateString(getLang() === 'ar' ? 'ar' : 'en-US', { weekday: 'long' }); };
+  const tableRows = days.flatMap((day) => {
+    const mark = att.find((a) => String(a.date) === day)?.status;
+    const daySessions = inMonth.filter((s) => s.date === day);
+    if (!daySessions.length) {
+      if (mark !== 'absent' && mark !== 'excused') return [];
+      return [`<tr class="absent"><td>—</td><td><b>${weekday(day)}</b><br><span class="muted small">${day}</span></td>
+        ${partsUsed.map(() => `<td>${t('att_absent')} 🔴</td>`).join('')}
+        <td>${mark === 'excused' ? t('absentExcused') : t('absentNoExcuse')}</td></tr>`];
+    }
+    return daySessions.map((s) => `<tr><td>#${number.get(s.id) ?? ''}${s.kind === 'test' ? '<br>📝' : ''}</td>
+      <td><b>${weekday(day)}</b><br><span class="muted small">${day}</span></td>
+      ${partsUsed.map((part) => {
+        const p = (s.parts || []).find((x) => x.part === part);
+        return `<td>${p ? `${rangeText(p)}<br>${rating(p.score)}` : '—'}</td>`;
+      }).join('')}
+      <td>${[mark === 'late' ? t('att_late') : '', s.kind === 'test' ? esc(s.testTitle || t('test')) : '', esc(s.notes || '')].filter(Boolean).join(' · ') || '—'}</td></tr>`);
+  });
   const stat = (v, label) => `<div class="card award" style="padding:10px 4px;margin:0"><div class="who" style="margin:0">${v}</div><div class="label">${label}</div></div>`;
 
   let progressLine = '';
@@ -1019,15 +1069,21 @@ function reportHtml({ student, h, school, sessions, attendance, ym, backHref, ex
       <div class="report">
         <div class="row"><img src="icons/icon.svg" alt="" style="width:44px;height:44px;border-radius:10px">
           <div class="grow"><strong style="font-size:20px">${t('monthlyReport')} · ${monthName(ym)}</strong>
-          <div class="muted">${esc(dn(student))} · ${esc(dn(h))}${school ? ` · ${esc(school)}` : ''}</div></div></div>
+          <div class="muted">${esc(dn(student))} · ${esc(dn(h))}${school ? ` · ${esc(school)}` : ''}</div>
+          ${teachers.length ? `<div class="muted small">${t('teacher')}: ${teachers.map(esc).join('، ')}</div>` : ''}</div></div>
         <div class="awards" style="grid-template-columns:repeat(3,1fr);margin-top:14px">
           ${stat(inMonth.length, t('sessionsCount'))}
           ${stat(avg != null ? `${fmt(avg)}%` : '–', t('averageScore'))}
           ${stat(akAvg != null ? `${fmt(akAvg)}/10` : '–', t('akhlaqShort'))}
           ${stat(count('present'), t('att_present'))}
           ${stat(count('late'), t('att_late'))}
-          ${stat(count('absent'), t('att_absent'))}
+          ${stat(count('absent') + count('excused'), t('att_absent'))}
+          ${stat(rate != null ? `${rate}%` : '–', t('regularity'))}
+          ${partsUsed.map((part) => { const v = partAvg(part); return stat(v != null ? `${fmt(v)} / 3 ⭐` : '–', `${t('avgRating')}: ${part === 'main' ? t('lesson') : partLabel(part)}`); }).join('')}
         </div>
+        ${tableRows.length ? `<div class="table-wrap"><table class="day-table">
+          <thead><tr><th>#</th><th>${t('dayDate')}</th>${partsUsed.map((p) => `<th class="part-${p}">${p === 'main' ? t('lesson') : partLabel(p)}</th>`).join('')}<th>${t('notes')}</th></tr></thead>
+          <tbody>${tableRows.join('')}</tbody></table></div>` : ''}
         ${progressLine ? `<h3>${t('thisMonthProgress')}</h3><p>${progressLine}</p>` : ''}
         ${tests.length ? `<h3>📝 ${t('tests')}</h3>${tests.map((s) => `<div class="row session"><span class="grow">${esc(s.testTitle || t('test'))} · ${formatDate(s.date)}</span><strong>${sessionScore(s) != null ? `${fmt(sessionScore(s))}%` : ''}</strong></div>`).join('')}` : ''}
         ${progressPanel(sessions, h)}
@@ -1053,8 +1109,17 @@ async function renderTeacherReport(studentId, ym) {
   const school = isDemo() ? '' : dn(await store.account.currentSchool());
   const sessions = await store.listSessionsForStudent(student.id);
   const attendance = await store.listAttendanceForStudent(student.id);
+  let teachers = [];
+  if (!isDemo()) {
+    try {
+      const sc = await store.account.currentSchool();
+      const all = await store.account.schoolTeachers(sc.id);
+      const ids = await store.account.halaqaTeacherIds(h.id);
+      teachers = all.filter((x) => ids.includes(x.id)).map((x) => x.name);
+    } catch { /* the header just shows no teacher */ }
+  }
   app.innerHTML = reportHtml({
-    student, h, school, sessions, attendance, ym, backHref: `#/s/${student.id}`,
+    student, h, school, sessions, attendance, ym, teachers, backHref: `#/s/${student.id}`,
     extraButtons: `<button class="btn secondary" id="sendReport">${t('sendReport')}</button>${monthPicker(ym, `#/s/${student.id}/report`)}`,
   });
   $('#print').addEventListener('click', () => window.print());
@@ -1072,7 +1137,7 @@ async function renderParentReport(token, ym) {
   const view = await store.getParentView(token);
   if (!view) return renderNotFound();
   app.innerHTML = reportHtml({
-    student: view.student, h: view.halaqa, school: view.school, sessions: view.sessions, attendance: view.attendance, ym,
+    student: view.student, h: view.halaqa, school: view.school, sessions: view.sessions, attendance: view.attendance, ym, teachers: view.teachers || [],
     backHref: `#/p/${token}`, forParent: true,
     extraButtons: `<button class="btn secondary" id="lang">${getLang() === 'ar' ? 'English' : 'العربية'}</button>${monthPicker(ym, `#/p/${token}/report`)}`,
   });
@@ -1085,7 +1150,7 @@ async function renderParentReport(token, ym) {
 
 // ---------- Attendance ----------
 
-const STATUSES = [['present', '✓'], ['late', '⏱'], ['absent', '✗']];
+const STATUSES = [['present', '✓'], ['late', '⏱'], ['excused', '✎'], ['absent', '✗']];
 
 async function renderAttendance(h, date) {
   const students = (await store.listStudents(h.id)).sort((a, b) => dn(a).localeCompare(dn(b)));
@@ -1146,13 +1211,15 @@ function attendanceSummary(rows) {
   const now = rows.filter((r) => String(r.date).startsWith(month));
   if (!rows.length) return '';
   const count = (k) => now.filter((r) => r.status === k).length;
-  const absences = rows.filter((r) => r.status === 'absent').slice(0, 5).map((r) => formatDate(String(r.date)));
+  const absences = rows.filter((r) => r.status === 'absent' || r.status === 'excused').slice(0, 5)
+    .map((r) => `${formatDate(String(r.date))}${r.status === 'excused' ? ` (${t('att_excused')})` : ''}`);
   return `
     <section class="card">
       <strong>${t('attendanceThisMonth')}</strong>
-      <div class="awards" style="grid-template-columns:1fr 1fr 1fr;margin-top:8px">
+      <div class="awards" style="grid-template-columns:repeat(4,1fr);margin-top:8px">
         <div class="card award" style="padding:10px 4px"><div class="who" style="margin:0">${count('present')}</div><div class="label">${t('att_present')}</div></div>
         <div class="card award" style="padding:10px 4px"><div class="who" style="margin:0">${count('late')}</div><div class="label">${t('att_late')}</div></div>
+        <div class="card award" style="padding:10px 4px"><div class="who" style="margin:0">${count('excused')}</div><div class="label">${t('att_excused')}</div></div>
         <div class="card award" style="padding:10px 4px"><div class="who" style="margin:0">${count('absent')}</div><div class="label">${t('att_absent')}</div></div>
       </div>
       ${absences.length ? `<div class="muted small" style="margin-top:8px">${t('lastAbsences')}: ${absences.join('، ')}</div>` : ''}

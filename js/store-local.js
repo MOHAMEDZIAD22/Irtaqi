@@ -272,7 +272,7 @@ export async function loadSample() {
   // Attendance for the last 7 days (Omar missed two days).
   for (let back = 0; back < 7; back++) {
     const d = dateToISO(new Date(today.getFullYear(), today.getMonth(), today.getDate() - back));
-    students.forEach((st) => data.attendance.push({ studentId: st.id, date: d, status: st.name === 'Omar' && back % 3 === 1 ? 'absent' : 'present' }));
+    students.forEach((st) => data.attendance.push({ studentId: st.id, date: d, status: st.name === 'Omar' && back % 3 === 1 ? (back === 4 ? 'excused' : 'absent') : 'present' }));
   }
   persist(data);
 }

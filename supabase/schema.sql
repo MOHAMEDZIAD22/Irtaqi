@@ -341,3 +341,7 @@ $$;
 
 revoke execute on function parent_ack(text) from public;
 grant execute on function parent_ack(text) to anon, authenticated;
+
+-- Added later by migration_009_excused_teachers.sql
+alter table attendance drop constraint attendance_status_check;
+alter table attendance add constraint attendance_status_check check (status in ('present', 'late', 'absent', 'excused'));
