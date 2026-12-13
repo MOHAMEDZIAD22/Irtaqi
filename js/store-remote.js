@@ -70,10 +70,10 @@ export async function mySchools() {
   const user = await currentUser();
   if (!user) return [];
   const rows = check(await (await db())
-    .from('school_members').select('role, schools(id, name, default_lang, invite_code)')
+    .from('school_members').select('role, schools(id, name, name_ar, default_lang, invite_code)')
     .eq('teacher_id', user.id));
   return rows.filter((r) => r.schools).map((r) => ({
-    id: r.schools.id, name: r.schools.name, lang: r.schools.default_lang,
+    id: r.schools.id, name: r.schools.name, nameAr: r.schools.name_ar || '', lang: r.schools.default_lang,
     inviteCode: r.schools.invite_code, role: r.role,
   }));
 }
@@ -108,6 +108,10 @@ export async function joinSchool(code) {
   return id;
 }
 
+export async function saveSchoolArabicName(schoolId, nameAr) {
+  check(await (await db()).from('schools').update({ name_ar: nameAr || null }).eq('id', schoolId));
+}
+
 export async function schoolTeachers(schoolId) {
   const rows = check(await (await db())
     .from('school_members').select('role, teachers(id, name)').eq('school_id', schoolId));
@@ -129,7 +133,7 @@ export async function setHalaqaTeachers(halaqaId, teacherIds) {
 
 // ---------- Halaqat ----------
 
-const halaqaToApp = (h) => h && ({ id: h.id, schoolId: h.school_id, name: h.name, program: h.program, parts: h.parts });
+const halaqaToApp = (h) => h && ({ id: h.id, schoolId: h.school_id, name: h.name, nameAr: h.name_ar || '', program: h.program, parts: h.parts });
 
 export async function listHalaqat() {
   const school = await currentSchool();
@@ -147,12 +151,12 @@ export async function saveHalaqa(h) {
   const parts = h.program === 'hifz' && h.parts?.length ? h.parts : ['main'];
   const c = await db();
   if (h.id) {
-    const rows = check(await c.from('halaqat').update({ name: h.name, program: h.program, parts }).eq('id', h.id).select());
+    const rows = check(await c.from('halaqat').update({ name: h.name, name_ar: h.nameAr || null, program: h.program, parts }).eq('id', h.id).select());
     return halaqaToApp(rows[0]);
   }
   const school = await currentSchool();
   if (!school) throw new Error('No school');
-  const rows = check(await c.from('halaqat').insert({ school_id: school.id, name: h.name, program: h.program, parts }).select());
+  const rows = check(await c.from('halaqat').insert({ school_id: school.id, name: h.name, name_ar: h.nameAr || null, program: h.program, parts }).select());
   return halaqaToApp(rows[0]);
 }
 
@@ -162,7 +166,7 @@ export async function deleteHalaqa(id) {
 
 // ---------- Students ----------
 
-const studentToApp = (s) => s && ({ id: s.id, halaqaId: s.halaqa_id, name: s.name, parentLang: s.parent_lang, parentToken: s.parent_token });
+const studentToApp = (s) => s && ({ id: s.id, halaqaId: s.halaqa_id, name: s.name, nameAr: s.name_ar || '', parentLang: s.parent_lang, parentToken: s.parent_token });
 
 export async function listStudents(halaqaId) {
   const rows = check(await (await db()).from('students').select('*').eq('halaqa_id', halaqaId));
@@ -177,10 +181,10 @@ export async function getStudent(id) {
 export async function saveStudent(s) {
   const c = await db();
   if (s.id) {
-    const rows = check(await c.from('students').update({ name: s.name, parent_lang: s.parentLang }).eq('id', s.id).select());
+    const rows = check(await c.from('students').update({ name: s.name, name_ar: s.nameAr || null, parent_lang: s.parentLang }).eq('id', s.id).select());
     return studentToApp(rows[0]);
   }
-  const rows = check(await c.from('students').insert({ halaqa_id: s.halaqaId, name: s.name, parent_lang: s.parentLang || 'en' }).select());
+  const rows = check(await c.from('students').insert({ halaqa_id: s.halaqaId, name: s.name, name_ar: s.nameAr || null, parent_lang: s.parentLang || 'en' }).select());
   return studentToApp(rows[0]);
 }
 

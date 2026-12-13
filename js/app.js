@@ -288,6 +288,12 @@ async function renderSchool(school) {
           <button class="btn secondary" id="copy">${t('copyLink')}</button>
         </div>
       </section>` : ''}
+      ${manager ? `
+      <section class="card">
+        <label for="scAr">${t('schoolNameArabic')}</label>
+        <div class="row"><input type="text" id="scAr" dir="rtl" class="grow" value="${esc(school.nameAr || '')}" autocomplete="off">
+        <button class="btn secondary" id="saveScAr">${t('save')}</button></div>
+      </section>` : ''}
       <section class="card">
         <strong>${t('teachers')}</strong>
         ${teachers.map((x) => `<div class="row session"><span class="grow">${esc(x.name)}</span><span class="pill">${t(`role_${x.role}`)}</span></div>`).join('')}
@@ -305,6 +311,10 @@ async function renderSchool(school) {
         </div>
       </section>
     </main>`;
+  $('#saveScAr')?.addEventListener('click', async () => {
+    await store.account.saveSchoolArabicName(school.id, $('#scAr').value.trim());
+    toast(t('saved'));
+  });
   $('#copy')?.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(link); toast(t('copied')); } catch { $('#link').select(); }
   });
@@ -392,6 +402,8 @@ async function renderHalaqaForm(halaqa) {
       <form class="card" id="form">
         <label for="name">${t('name')}</label>
         <input type="text" id="name" required value="${esc(h.name)}" autocomplete="off">
+        <label for="nameAr">${t('nameArabic')}</label>
+        <input type="text" id="nameAr" dir="rtl" value="${esc(h.nameAr || '')}" autocomplete="off">
         <label for="program">${t('program')}</label>
         <select id="program">
           ${['hifz', 'tajweed', 'qaida'].map((p) => `<option value="${p}" ${h.program === p ? 'selected' : ''}>${t(`prog_${p}`)}</option>`).join('')}
@@ -419,7 +431,7 @@ async function renderHalaqaForm(halaqa) {
     if (!name) return;
     let parts = $$('input[name="part"]:checked').map((c) => c.value);
     if (!parts.length) parts = ['new'];
-    const saved = await store.saveHalaqa({ ...(halaqa || {}), name, program: $('#program').value, parts });
+    const saved = await store.saveHalaqa({ ...(halaqa || {}), name, nameAr: $('#nameAr').value.trim(), program: $('#program').value, parts });
     if (!isDemo()) await store.account.setHalaqaTeachers(saved.id, $$('input[name="teacher"]:checked').map((c) => c.value));
     location.hash = `#/h/${saved.id}`;
   });
@@ -756,18 +768,27 @@ async function renderCertificate(studentId, awardKey, period, langArg) {
   const L = (k) => tIn(lang, k);
   const end = new Date();
   const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - 6);
-  const loc = lang === 'ar' ? 'ar' : 'en-US';
+  // Arabic certificate = everything Arabic: Arabic names and Arabic digits (١٢٣).
+  const loc = lang === 'ar' ? 'ar-EG-u-nu-arab' : 'en-US';
+  const digits = (x) => (lang === 'ar' ? String(x).replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]) : String(x));
+  const stName = lang === 'ar' && student.nameAr ? student.nameAr : student.name;
+  const hName = lang === 'ar' && h.nameAr ? h.nameAr : h.name;
+  const scName = school ? (lang === 'ar' && school.nameAr ? school.nameAr : school.name) : '';
+  const missingAr = lang === 'ar' && (!student.nameAr || !h.nameAr || (school && !school.nameAr));
   const fmtD = (d) => d.toLocaleDateString(loc, { day: 'numeric', month: 'long', year: 'numeric' });
   let hijri = '';
   try {
-    hijri = new Intl.DateTimeFormat(`${loc}-u-ca-islamic-umalqura`, { day: 'numeric', month: 'long', year: 'numeric' }).format(end);
+    hijri = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-ca-islamic-umalqura-nu-arab' : 'en-US-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).format(end);
   } catch { /* older browsers: no Hijri date */ }
   const when = period === 'week' ? `${L('certWeek')} ${fmtD(start)} – ${fmtD(end)}` : fmtD(end);
   // Avoid "Halaqa Halaqa Al-Fajr" when the name already says it.
-  const hasWord = h.name.toLowerCase().includes(L('certInHalaqa').toLowerCase());
-  const place = `${hasWord ? '' : `${L('certInHalaqa')} `}${esc(h.name)}${school ? ` · ${esc(school.name)}` : ''}`;
+  const hasWord = hName.toLowerCase().includes(L('certInHalaqa').toLowerCase());
+  const place = `${hasWord ? '' : `${L('certInHalaqa')} `}${esc(hName)}${scName ? ` · ${esc(scName)}` : ''}`;
   const q = lang === 'ar' ? ['«', '»'] : ['“', '”'];
-  const serial = `IRQ-${dateToISO(end).replace(/-/g, '')}-${student.id.replace(/[^a-z0-9]/gi, '').slice(-4).toUpperCase()}`;
+  // Serial number: the date + 4 digits made from the student id.
+  let hash = 0;
+  for (const ch of student.id) hash = (hash * 31 + ch.charCodeAt(0)) % 10000;
+  const serial = `${L('certNo')} ${digits(`${dateToISO(end).replace(/-/g, '')}-${String(hash).padStart(4, '0')}`)}`;
 
   app.innerHTML = `
     <div class="no-print">${topbar(t('certificate'), `#/h/${h.id}/board/${period}`)}</div>
@@ -777,13 +798,14 @@ async function renderCertificate(studentId, awardKey, period, langArg) {
         <a class="btn secondary" href="#/cert/${student.id}/${awardKey}/${period}/${lang === 'ar' ? 'en' : 'ar'}">${lang === 'ar' ? 'English' : 'العربية'}</a>
       </div>
       <div class="no-print muted small" style="margin-bottom:10px">${t('certTip')}</div>
+      ${missingAr ? `<div class="no-print card small" style="background:var(--gold-soft)">${t('certNeedArabic')} <a href="#/s/${student.id}">${t('editNames')}</a></div>` : ''}
       <div class="certificate" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" lang="${lang}">
         ${CERT_FRAME}
         <div class="cert-body">
           <div class="cert-basmala">${L('certBasmala')}</div>
           <div class="cert-title">${L('certTitle')}</div>
           <div class="cert-line">${L('certPresented')}</div>
-          <div class="cert-name">${esc(student.name)}</div>
+          <div class="cert-name">${esc(stName)}</div>
           <div class="cert-line">${L('certFor')} <span class="cert-award">${q[0]}${L(awardKey)}${q[1]}</span></div>
           <div class="cert-line">${place}</div>
           <div class="cert-line small">${when}</div>
@@ -899,6 +921,14 @@ async function renderStudent(id) {
         <a class="btn" href="#/h/${h.id}/record/${student.id}">🎙︎ ${t('record')}</a>
       </div>
       <section class="card">
+        <strong>${t('names')}</strong>
+        <div class="grid2">
+          <div><label for="nEn">${t('nameEnglish')}</label><input type="text" id="nEn" value="${esc(student.name)}" autocomplete="off"></div>
+          <div><label for="nAr">${t('nameArabic')}</label><input type="text" id="nAr" dir="rtl" value="${esc(student.nameAr || '')}" autocomplete="off"></div>
+        </div>
+        <div class="btn-row"><button class="btn secondary" id="saveNames">${t('save')}</button></div>
+      </section>
+      <section class="card">
         <strong>${t('parentLink')}</strong>
         <div class="row" style="margin-top:8px">
           <select id="plang" style="width:auto" aria-label="${t('parentLang')}">
@@ -917,6 +947,13 @@ async function renderStudent(id) {
       <button class="btn danger" id="delStudent">${t('delete')} · ${esc(student.name)}</button>
     </main>`;
 
+  $('#saveNames').addEventListener('click', async () => {
+    const name = $('#nEn').value.trim();
+    if (!name) return;
+    await store.saveStudent({ ...student, name, nameAr: $('#nAr').value.trim() });
+    toast(t('saved'));
+    render();
+  });
   $('#plang').addEventListener('change', async (e) => {
     await store.saveStudent({ ...student, parentLang: e.target.value });
   });

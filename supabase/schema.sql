@@ -307,3 +307,8 @@ $$;
 
 revoke execute on function parent_awards(text, date) from public;
 grant execute on function parent_awards(text, date) to anon, authenticated;
+
+-- Added later by migration_004_arabic_names.sql
+alter table students add column name_ar text;
+alter table halaqat add column name_ar text;
+alter table schools add column name_ar text;

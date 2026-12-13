@@ -158,13 +158,14 @@ export async function resetAll() {
 
 export async function loadSample() {
   const data = load();
-  const h = { id: newId(), name: 'Halaqa Al-Fajr', program: 'hifz', parts: ['new', 'near', 'far'], createdAt: Date.now() };
-  const q = { id: newId(), name: 'Noorani Kids', program: 'qaida', parts: ['main'], createdAt: Date.now() };
+  const h = { id: newId(), name: 'Halaqa Al-Fajr', nameAr: 'حلقة الفجر', program: 'hifz', parts: ['new', 'near', 'far'], createdAt: Date.now() };
+  const q = { id: newId(), name: 'Noorani Kids', nameAr: 'القاعدة النورانية للصغار', program: 'qaida', parts: ['main'], createdAt: Date.now() };
   data.halaqat.push(h, q);
 
   const names = ['Ahmad', 'Yusuf', 'Omar', 'Bilal'];
+  const arabic = { Ahmad: 'أحمد', Yusuf: 'يوسف', Omar: 'عمر', Bilal: 'بلال' };
   const students = names.map((name, i) => ({
-    id: newId(), name, halaqaId: h.id, parentToken: newToken(), parentLang: i % 2 ? 'ar' : 'en', createdAt: Date.now(),
+    id: newId(), name, nameAr: arabic[name], halaqaId: h.id, parentToken: newToken(), parentLang: i % 2 ? 'ar' : 'en', createdAt: Date.now(),
   }));
   const kids = ['Maryam', 'Zaid'].map((name) => ({
     id: newId(), name, halaqaId: q.id, parentToken: newToken(), parentLang: 'en', createdAt: Date.now(),
