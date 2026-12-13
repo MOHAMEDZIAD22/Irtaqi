@@ -145,6 +145,19 @@ export async function setNewPassword(password) {
   if (error) throw authError(error);
 }
 
+// One tap with a Google (Gmail) account. Google sends the teacher back to this page,
+// already signed in. Needs the Google provider turned on in Supabase (see README).
+export async function signInWithGoogle() {
+  const { error } = await (await db()).auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: location.origin + location.pathname },
+  });
+  if (error) {
+    const m = String(error.message).toLowerCase();
+    throw new Error(m.includes('not enabled') || m.includes('unsupported provider') ? 'errGoogleOff' : error.message);
+  }
+}
+
 export async function signOut() {
   await (await db()).auth.signOut();
 }
@@ -178,7 +191,7 @@ export function chooseSchool(id) {
 }
 
 function myName(user) {
-  return user?.user_metadata?.name || user?.email?.split('@')[0] || 'Teacher';
+  return user?.user_metadata?.name || user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Teacher';
 }
 
 export async function createSchool(name, lang) {

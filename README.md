@@ -71,3 +71,14 @@ The site appears at `https://<username>.github.io/Irtaqi/`.
 4. Set the AI secrets (never in the code):
    `supabase secrets set OPENAI_API_KEY=...` and `supabase secrets set OPENAI_CHAT_MODEL=...`
 5. `supabase functions deploy parse-recitation`
+
+## Turn on "Continue with Google"
+
+1. https://console.cloud.google.com : create a project named Irtaqi.
+2. Google Auth Platform -> Branding: app name Irtaqi, support email, then Audience: External, and Publish.
+3. Data Access: add the `openid` scope (email and profile are there by default).
+4. Clients -> Create client -> Web application:
+   - Authorized JavaScript origins: `https://mohamedziad22.github.io`
+   - Authorized redirect URIs: `https://kjdmdaylxrzytoxiygns.supabase.co/auth/v1/callback`
+5. Supabase -> Authentication -> Sign In / Providers -> Google: turn on, paste Client ID and Client Secret, Save.
+6. Supabase -> Authentication -> URL Configuration: Site URL and Redirect URLs = `https://mohamedziad22.github.io/Irtaqi/`

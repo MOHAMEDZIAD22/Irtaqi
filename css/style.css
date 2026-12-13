@@ -350,3 +350,8 @@ a.juz small { font-size: 10px; line-height: 1; }
 .dash-grid b { display: block; font-size: 18px; }
 .dash-grid span { font-size: 12px; color: var(--muted); }
 .warn { color: #9a5b00; font-weight: 600; }
+
+/* ---- Google sign-in ---- */
+.google-btn { background: #fff; color: #1f1f1f; border-color: #dadce0; gap: 10px; }
+.or-line { display: flex; align-items: center; gap: 10px; margin: 14px 0; color: rgba(255, 255, 255, 0.75); font-size: 14px; }
+.or-line::before, .or-line::after { content: ""; flex: 1; height: 1px; background: rgba(255, 255, 255, 0.3); }
