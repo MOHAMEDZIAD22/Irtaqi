@@ -103,6 +103,59 @@ function topbar(title, backHref) {
 
 const MIC_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>';
 
+// ---------- Automatic notifications to parents ----------
+
+// A part in words, in a chosen language (the parent's, not the teacher's screen).
+function partIn(p, lang) {
+  const bits = [];
+  if (p.lesson != null) bits.push(`${tIn(lang, 'lesson')} ${p.lesson}`);
+  if (p.page != null) bits.push(`${tIn(lang, 'page')} ${p.page}`);
+  if (p.surah) {
+    const sname = SURAHS[p.surah - 1]?.[lang === 'ar' ? 2 : 1] || '';
+    bits.push(`${sname}${p.fromAyah != null ? ` ${p.fromAyah}${p.toAyah != null ? `–${p.toAyah}` : ''}` : ''}`);
+  }
+  if (p.score != null) bits.push(`${Math.round(p.score)}%`);
+  return bits.join(' · ');
+}
+
+// Build the same message in English and Arabic; the server picks each phone's language.
+function bothLangs(fn) { return { en: fn('en'), ar: fn('ar') }; }
+const nameIn = (x, lang) => (lang === 'ar' && x?.nameAr ? x.nameAr : x?.name || '');
+
+function pushToParent(student, h, kind, extra = {}) {
+  if (isDemo()) return;
+  const url = extra.url || parentUrl(student);
+  const messages = bothLangs((lang) => {
+    const name = nameIn(student, lang);
+    const hal = nameIn(h, lang);
+    switch (kind) {
+      case 'session': return {
+        title: `${name} · ${tIn(lang, 'pushSessionTitle')}`,
+        body: (extra.parts || []).map((p) => `${p.part !== 'main' ? `${tIn(lang, `part_${p.part}`)}: ` : ''}${partIn(p, lang)}`).join('\n')
+          + (extra.next ? `\n${tIn(lang, 'nextTime')}: ${partIn(extra.next, lang)}` : ''),
+      };
+      case 'absent': return { title: tIn(lang, 'appName'), body: tIn(lang, 'absentMsg').replace('{name}', name).replace('{halaqa}', hal).replace('{date}', extra.date) };
+      case 'award': return { title: '🏆 ' + tIn(lang, 'appName'), body: tIn(lang, 'shareAwardWeek').replace('{name}', name).replace('{award}', tIn(lang, extra.award)).replace('{halaqa}', hal) };
+      case 'done': return { title: '🎓 ' + tIn(lang, 'appName'), body: tIn(lang, 'shareDone').replace('{name}', name).replace('{what}', extra.what[lang]) };
+      case 'report': return { title: '📄 ' + tIn(lang, 'monthlyReport'), body: tIn(lang, 'reportMsg').replace('{name}', name).replace('{month}', extra.month[lang]) };
+      default: return { title: tIn(lang, 'appName'), body: '' };
+    }
+  });
+  store.notifyParent(student.id, messages, url);
+}
+
+function notifyCard(token) {
+  const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  let body;
+  if (isDemo()) body = `<div class="muted small">${t('notifyDemo')}</div>`;
+  else if (localStorage.getItem('irtaqi.push') === token && Notification.permission === 'granted') body = `<div class="small">✓ ${t('notifyOn')}</div>`;
+  else if (isIOS() && !isInstalled()) body = `<div class="muted small">${t('notifyInstallFirst')}</div>`;
+  else if (!supported) body = `<div class="muted small">${t('notifyUnsupported')}</div>`;
+  else if (Notification.permission === 'denied') body = `<div class="muted small">${t('notifyBlocked')}</div>`;
+  else body = `<div class="btn-row"><button class="btn" id="notifyBtn">🔔 ${t('notifyTurnOn')}</button></div>`;
+  return `<section class="card"><strong>🔔 ${t('notifyTitle')}</strong><div class="muted small">${t('notifyWhy')}</div>${body}</section>`;
+}
+
 // ---------- Install the app on the phone (like Ghiras) ----------
 // Android / Chrome: the browser gives us an install prompt we can show with a button.
 // iPhone: Safari has no prompt, so we show the 3 steps (Share -> Add to Home Screen -> Add).
@@ -872,6 +925,9 @@ async function renderRecord(h, preselectId) {
       });
       const name = students.find((s) => s.id === studentId)?.name || '';
       toast(`${saved?.queued ? t('savedOffline') : t('saved')} · ${name}`);
+      // Tell the parents right away (only if they turned notifications on).
+      const stObj = students.find((x) => x.id === studentId);
+      if (stObj && !saved?.queued) pushToParent(stObj, h, 'session', { parts, next: Object.keys(next).length ? next : null });
       // A student who recited was here: mark present, unless the teacher already marked them.
       try {
         const marks = await store.listAttendance(h.id, date);
@@ -1130,6 +1186,10 @@ async function renderTeacherReport(studentId, ym) {
     const month = new Date(y, m - 1, 1).toLocaleDateString(lang === 'ar' ? 'ar' : 'en-US', { month: 'long', year: 'numeric' });
     const text = `${tIn(lang, 'reportMsg').replace('{name}', name).replace('{month}', month)}\n${parentUrl(student)}/report/${ym}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+    pushToParent(student, h, 'report', {
+      url: `${parentUrl(student)}/report/${ym}`,
+      month: bothLangs((l) => new Date(y, m - 1, 1).toLocaleDateString(l === 'ar' ? 'ar' : 'en-US', { month: 'long', year: 'numeric' })),
+    });
   });
 }
 
@@ -1190,6 +1250,8 @@ async function renderAttendance(h, date) {
     else {
       const res = await store.setAttendance(st, date, k);
       if (res?.queued) toast(t('savedOffline'));
+      const stObj = students.find((x) => x.id === st);
+      if (k === 'absent' && stObj && !res?.queued) pushToParent(stObj, h, 'absent', { date });
     }
     render();
   }));
@@ -1280,7 +1342,10 @@ async function renderBoard(h, period) {
     </main>`;
   $$('[data-share]').forEach((b) => b.addEventListener('click', () => {
     const st = students.find((x) => x.id === b.dataset.share);
-    if (st) shareAward(st, b.dataset.award, h, period === 'week' ? 'week' : 'today');
+    if (st) {
+      shareAward(st, b.dataset.award, h, period === 'week' ? 'week' : 'today');
+      pushToParent(st, h, 'award', { award: b.dataset.award });
+    }
   }));
 }
 
@@ -1396,6 +1461,8 @@ function drawCertificate({ student, h, school, awardKey, param, lang, back, swit
     const msg = (weekly ? tIn(pl, 'shareAwardWeek').replace('{award}', tIn(pl, awardKey)).replace('{halaqa}', pl === 'ar' && h.nameAr ? h.nameAr : h.name)
       : tIn(pl, 'shareDone').replace('{what}', awardKey === 'juz' ? `${tIn(pl, 'juz')} ${param}` : tIn(pl, 'prog_qaida'))).replace('{name}', nm);
     window.open(`https://wa.me/?text=${encodeURIComponent(`${msg}\n${tIn(pl, 'certificate')}: ${parentLink}`)}`, '_blank');
+    if (weekly) pushToParent(student, h, 'award', { award: awardKey, url: parentLink });
+    else pushToParent(student, h, 'done', { url: parentLink, what: bothLangs((l) => (awardKey === 'juz' ? `${tIn(l, 'juz')} ${param}` : tIn(l, 'prog_qaida'))) });
   });
 }
 
@@ -1648,6 +1715,7 @@ async function renderParent(token) {
     <main>
       ${installCard()}
       <h2>${t('progressOf')} ${esc(dn(student))}</h2>
+      ${notifyCard(token)}
       <div class="muted" style="margin-bottom:12px">${view.school ? `${esc(view.school)} · ` : ''}${esc(dn(h))} · ${t(`prog_${h.program}`)}</div>
       ${won.length ? `<section class="card"><strong>🏆 ${t('awards')}</strong><div>${won.map((w) => `<span class="pill" style="margin:6px 4px 0 0">${w}</span>`).join('')}</div></section>` : ''}
       ${sessions.length ? progressSummary(sessions, h.program) : ''}
@@ -1663,6 +1731,17 @@ async function renderParent(token) {
       <div class="btn-row" style="justify-content:center"><button class="btn" id="ack">${localStorage.getItem(`irtaqi.ack.${token}`) === todayISO() ? `✓ ${t('ackDone')}` : `✓ ${t('ackButton')}`}</button></div>
       <p class="muted small" style="text-align:center">${t('readOnly')}</p>
     </main>`;
+  $('#notifyBtn')?.addEventListener('click', async () => {
+    $('#notifyBtn').disabled = true;
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { toast(t('notifyBlocked'), true); render(); return; }
+      await store.pushSubscribe(token, getLang());
+      localStorage.setItem('irtaqi.push', token);
+      toast(t('notifyOn'));
+      render();
+    } catch (e) { toast(`${t('notifyFailed')} (${e.message})`, true); $('#notifyBtn').disabled = false; }
+  });
   $('#ack').addEventListener('click', async () => {
     try {
       await store.parentAck(token);

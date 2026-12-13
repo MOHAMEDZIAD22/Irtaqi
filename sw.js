@@ -2,7 +2,7 @@
 //
 // Lesson 8 (Ghiras v146-147): RAISE VERSION WITH EVERY CHANGE.
 // A new VERSION makes the browser install the new files; app.js then reloads the page once.
-const VERSION = 'irtaqi-v1.11.0';
+const VERSION = 'irtaqi-v1.12.0';
 
 const FILES = [
   './',
@@ -67,4 +67,26 @@ self.addEventListener('fetch', (event) => {
       })
       .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match('index.html'))),
   );
+});
+
+// Notifications from the 'notify' server function (attendance, recitations, reports).
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data && event.data.text() }; }
+  event.waitUntil(self.registration.showNotification(data.title || 'Irtaqi · ارتقِ', {
+    body: data.body || '',
+    icon: 'icons/icon-192.png',
+    badge: 'icons/icon-192.png',
+    data: { url: data.url || './' },
+  }));
+});
+
+// Tapping the notification opens the child's page (or the report / certificate).
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = event.notification.data && event.notification.data.url;
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((wins) => {
+    for (const w of wins) if ('focus' in w) { w.navigate(url).catch(() => {}); return w.focus(); }
+    return self.clients.openWindow(url);
+  }));
 });

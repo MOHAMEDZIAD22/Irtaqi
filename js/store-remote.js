@@ -411,6 +411,34 @@ export async function lastSeen(studentIds) {
   return map;
 }
 
+// ---------- Notifications on parents' phones ----------
+
+// Turn notifications on for this phone (parents, no account needed).
+export async function pushSubscribe(token, lang) {
+  const c = await db();
+  const { data, error } = await c.functions.invoke('notify', { method: 'GET' });
+  if (error) throw new Error(error.message);
+  const reg = await navigator.serviceWorker.ready;
+  const key = Uint8Array.from(atob(data.publicKey.replace(/-/g, '+').replace(/_/g, '/')), (ch) => ch.charCodeAt(0));
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  const j = sub.toJSON();
+  check(await c.rpc('push_subscribe', { token, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, lang }));
+  return true;
+}
+
+// Teacher side: send a notification to a student's parents (if they turned them on).
+// messages = { en: {title, body}, ar: {title, body} }. Never blocks the teacher's work.
+export async function notifyParent(studentId, messages, url) {
+  try {
+    const { data, error } = await (await db()).functions.invoke('notify', { body: { studentId, messages, url } });
+    if (error) console.warn('notify failed', error.message);
+    return data?.sent || 0;
+  } catch (e) {
+    console.warn('notify failed', e);
+    return 0;
+  }
+}
+
 // ---------- Parents (no account) ----------
 
 export async function getParentView(token) {

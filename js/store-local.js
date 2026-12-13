@@ -187,6 +187,9 @@ export async function lastSeen(studentIds) {
   return map;
 }
 
+export async function pushSubscribe() { throw new Error('demo'); }
+export async function notifyParent() { return 0; }
+
 export const pendingCount = () => 0;
 export async function flushOutbox() { return 0; }
 
