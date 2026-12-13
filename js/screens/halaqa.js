@@ -137,8 +137,9 @@ export async function renderHalaqa(h) {
         <a class="btn secondary" href="#/h/${h.id}/edit">${t('edit')}</a>
       </div>
       ${due.length ? `<section class="card"><strong>📚 ${t('needsReview')}</strong>
-        ${due.slice(0, 8).map((x) => `<div class="row session"><a class="grow" href="#/s/${x.st.id}">${esc(dn(x.st))}</a>
-          <span class="muted small">${x.d.slice(0, 3).map((v) => `${esc(surahName(v.surah))} (${t('daysAgo').replace('{n}', v.daysAgo)})`).join('، ')}</span></div>`).join('')}
+        ${due.slice(0, 8).map((x) => `<a class="due-item" href="#/s/${x.st.id}">
+          <span class="due-name">${esc(dn(x.st))}</span>
+          <span class="muted small">${x.d.slice(0, 3).map((v) => `${esc(surahName(v.surah))} (${t('daysAgo').replace('{n}', v.daysAgo)})`).join(getLang() === 'ar' ? '، ' : ', ')}</span></a>`).join('')}
       </section>` : ''}
       ${list || `<div class="empty-state">${t('noStudents')}</div>`}
       <form class="card" id="add">

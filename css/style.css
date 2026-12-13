@@ -403,3 +403,11 @@ hr.soft { border: 0; border-top: 1px solid var(--line, #e5e3dc); margin: 14px 0;
 input.invalid, select.invalid { border-color: #b3261e !important; box-shadow: 0 0 0 3px rgba(179, 38, 30, .15); }
 a.warn-card { display: block; text-decoration: none; color: #7a1e16; background: #fdecea; border-color: #f2b8b5; }
 .linked-line { margin: -4px 0 12px; }
+/* "Needs review": name on its own line, surahs under it (no overlap on Safari) */
+a.due-item { display: block; padding: 10px 0; border-top: 1px solid var(--line, #e5e3dc); text-decoration: none; color: inherit; }
+a.due-item:first-of-type { border-top: 0; }
+a.due-item .due-name { display: block; font-weight: 600; text-decoration: underline; margin-bottom: 2px; }
+a.due-item .small { display: block; line-height: 1.5; }
+/* A long text beside a name wraps to the next line instead of covering the name. */
+.row.session { flex-wrap: wrap; }
+.row.session > .grow { min-width: 40%; }
