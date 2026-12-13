@@ -32,6 +32,75 @@ function check({ data, error }) {
   return data;
 }
 
+// ---------- Working without internet ----------
+// Reads: the last answer is kept on the phone, so pages still open when offline.
+// Writes (sessions, attendance): if the internet is down they wait in an "outbox" on the
+// phone and are sent automatically when it comes back. Each record carries its own id,
+// so sending it twice never creates a duplicate.
+
+const isNetworkError = (e) => !navigator.onLine || /fetch|network|load failed|timed? ?out/i.test(String(e?.message || e));
+
+async function cachedRead(key, fn) {
+  const k = `irtaqi.cache.${key}`;
+  try {
+    const value = await fn();
+    try { localStorage.setItem(k, JSON.stringify(value)); } catch { /* storage full: ignore */ }
+    return value;
+  } catch (e) {
+    if (!isNetworkError(e)) throw e;
+    const saved = localStorage.getItem(k);
+    if (saved) return JSON.parse(saved);
+    throw e;
+  }
+}
+
+const OUTBOX = 'irtaqi.outbox';
+const readOutbox = () => { try { return JSON.parse(localStorage.getItem(OUTBOX) || '[]'); } catch { return []; } };
+const writeOutbox = (items) => localStorage.setItem(OUTBOX, JSON.stringify(items));
+export const pendingCount = () => readOutbox().length;
+
+async function sendItem(item) {
+  const c = await db();
+  if (item.kind === 'session') {
+    check(await c.from('sessions').upsert(item.session, { onConflict: 'id', ignoreDuplicates: true }));
+    if (item.parts.length) check(await c.from('session_parts').upsert(item.parts, { onConflict: 'id', ignoreDuplicates: true }));
+  } else if (item.kind === 'attendance') {
+    check(await c.from('attendance').upsert(item.row, { onConflict: 'student_id,date' }));
+  }
+}
+
+let flushing = false;
+// Try to send everything waiting in the outbox. Returns how many were sent.
+export async function flushOutbox() {
+  if (flushing || !navigator.onLine) return 0;
+  flushing = true;
+  let sent = 0;
+  try {
+    for (const item of readOutbox()) {
+      try {
+        await sendItem(item);
+        writeOutbox(readOutbox().filter((x) => x.qid !== item.qid));
+        sent++;
+      } catch (e) {
+        if (isNetworkError(e)) break; // still offline: try again later
+        // A real error (for example no permission): keep it, so nothing is lost silently.
+        console.warn('Outbox item failed', e);
+      }
+    }
+  } finally { flushing = false; }
+  return sent;
+}
+
+// Send now if possible, otherwise keep it in the outbox. Returns true if it went online.
+async function sendOrQueue(item) {
+  item.qid = crypto.randomUUID();
+  if (navigator.onLine) {
+    try { await sendItem(item); return true; } catch (e) { if (!isNetworkError(e)) throw e; }
+  }
+  writeOutbox([...readOutbox(), item]);
+  return false;
+}
+
 // ---------- Account ----------
 
 export async function currentUser() {
@@ -87,9 +156,9 @@ const SCHOOL_KEY = 'irtaqi.school';
 export async function mySchools() {
   const user = await currentUser();
   if (!user) return [];
-  const rows = check(await (await db())
+  const rows = await cachedRead(`schools.${user.id}`, async () => check(await (await db())
     .from('school_members').select('role, schools(id, name, name_ar, default_lang, invite_code)')
-    .eq('teacher_id', user.id));
+    .eq('teacher_id', user.id)));
   return rows.filter((r) => r.schools).map((r) => ({
     id: r.schools.id, name: r.schools.name, nameAr: r.schools.name_ar || '', lang: r.schools.default_lang,
     inviteCode: r.schools.invite_code, role: r.role,
@@ -156,12 +225,12 @@ const halaqaToApp = (h) => h && ({ id: h.id, schoolId: h.school_id, name: h.name
 export async function listHalaqat() {
   const school = await currentSchool();
   if (!school) return [];
-  const rows = check(await (await db()).from('halaqat').select('*').eq('school_id', school.id).order('created_at'));
+  const rows = await cachedRead(`halaqat.${school.id}`, async () => check(await (await db()).from('halaqat').select('*').eq('school_id', school.id).order('created_at')));
   return rows.map(halaqaToApp);
 }
 
 export async function getHalaqa(id) {
-  const rows = check(await (await db()).from('halaqat').select('*').eq('id', id).limit(1));
+  const rows = await cachedRead(`halaqa.${id}`, async () => check(await (await db()).from('halaqat').select('*').eq('id', id).limit(1)));
   return halaqaToApp(rows[0]) || null;
 }
 
@@ -187,12 +256,12 @@ export async function deleteHalaqa(id) {
 const studentToApp = (s) => s && ({ id: s.id, halaqaId: s.halaqa_id, name: s.name, nameAr: s.name_ar || '', parentLang: s.parent_lang, parentToken: s.parent_token });
 
 export async function listStudents(halaqaId) {
-  const rows = check(await (await db()).from('students').select('*').eq('halaqa_id', halaqaId));
+  const rows = await cachedRead(`students.${halaqaId}`, async () => check(await (await db()).from('students').select('*').eq('halaqa_id', halaqaId)));
   return rows.map(studentToApp);
 }
 
 export async function getStudent(id) {
-  const rows = check(await (await db()).from('students').select('*').eq('id', id).limit(1));
+  const rows = await cachedRead(`student.${id}`, async () => check(await (await db()).from('students').select('*').eq('id', id).limit(1)));
   return studentToApp(rows[0]) || null;
 }
 
@@ -242,45 +311,65 @@ export function sessionToApp(s) {
 const SESSION_SELECT = '*, session_parts(*)';
 
 export async function listSessionsForStudent(studentId) {
-  const rows = check(await (await db()).from('sessions').select(SESSION_SELECT)
-    .eq('student_id', studentId).order('date', { ascending: false }).order('created_at', { ascending: false }));
+  const rows = await cachedRead(`sessions.s.${studentId}`, async () => check(await (await db()).from('sessions').select(SESSION_SELECT)
+    .eq('student_id', studentId).order('date', { ascending: false }).order('created_at', { ascending: false })));
   return rows.map(sessionToApp);
 }
 
 export async function listSessionsForHalaqa(halaqaId) {
-  const rows = check(await (await db()).from('sessions').select(SESSION_SELECT).eq('halaqa_id', halaqaId));
+  const rows = await cachedRead(`sessions.h.${halaqaId}`, async () => check(await (await db()).from('sessions').select(SESSION_SELECT).eq('halaqa_id', halaqaId)));
   return rows.map(sessionToApp);
 }
 
 export async function saveSession(s) {
-  const c = await db();
   const user = await currentUser();
   const n = s.next || {};
-  const rows = check(await c.from('sessions').insert({
-    student_id: s.studentId, halaqa_id: s.halaqaId, teacher_id: user?.id, date: s.date, akhlaq: s.akhlaq,
+  const id = crypto.randomUUID(); // made on the phone, so a retry can never duplicate it
+  const session = {
+    id, student_id: s.studentId, halaqa_id: s.halaqaId, teacher_id: user?.id, date: s.date, akhlaq: s.akhlaq,
     next_surah: n.surah ?? null, next_from: n.fromAyah ?? null, next_to: n.toAyah ?? null,
     next_lesson: n.lesson ?? null, next_page: n.page ?? null, notes: s.notes || null, source: s.source,
-  }).select());
-  const id = rows[0].id;
-  if (s.parts?.length) {
-    const parts = s.parts.map((p) => ({
-      session_id: id, part: p.part, surah: p.surah ?? null, from_ayah: p.fromAyah ?? null, to_ayah: p.toAyah ?? null,
-      lesson: p.lesson ?? null, page: p.page ?? null, topic: p.topic ?? null,
-      score: p.score == null ? null : Math.max(0, Math.min(100, p.score)),
-      mistakes_hifz: p.mistakesHifz ?? null, mistakes_tajweed: p.mistakesTajweed ?? null,
-    }));
-    const res = await c.from('session_parts').insert(parts);
-    if (res.error) {
-      // Do not leave half a session behind.
-      await c.from('sessions').delete().eq('id', id);
-      throw new Error(res.error.message);
-    }
-  }
-  return { ...s, id };
+  };
+  const parts = (s.parts || []).map((p) => ({
+    id: crypto.randomUUID(), session_id: id, part: p.part, surah: p.surah ?? null, from_ayah: p.fromAyah ?? null, to_ayah: p.toAyah ?? null,
+    lesson: p.lesson ?? null, page: p.page ?? null, topic: p.topic ?? null,
+    score: p.score == null ? null : Math.max(0, Math.min(100, p.score)),
+    mistakes_hifz: p.mistakesHifz ?? null, mistakes_tajweed: p.mistakesTajweed ?? null,
+  }));
+  const online = await sendOrQueue({ kind: 'session', session, parts });
+  return { ...s, id, queued: !online };
 }
 
 export async function deleteSession(id) {
   check(await (await db()).from('sessions').delete().eq('id', id));
+}
+
+// ---------- Attendance ----------
+
+export async function listAttendance(halaqaId, date) {
+  const students = await listStudents(halaqaId);
+  if (!students.length) return {};
+  const rows = await cachedRead(`att.${halaqaId}.${date}`, async () => check(await (await db())
+    .from('attendance').select('student_id, status').eq('date', date).in('student_id', students.map((x) => x.id))));
+  const map = Object.fromEntries(rows.map((r) => [r.student_id, r.status]));
+  // Marks still waiting offline count too.
+  for (const it of readOutbox()) if (it.kind === 'attendance' && it.row.date === date) map[it.row.student_id] = it.row.status;
+  return map;
+}
+
+export async function setAttendance(studentId, date, status) {
+  const online = await sendOrQueue({ kind: 'attendance', row: { student_id: studentId, date, status } });
+  return { queued: !online };
+}
+
+export async function clearAttendance(studentId, date) {
+  // Only removes the mark the teacher tapped by mistake for that one day.
+  check(await (await db()).from('attendance').delete().eq('student_id', studentId).eq('date', date));
+}
+
+export async function listAttendanceForStudent(studentId) {
+  return cachedRead(`att.s.${studentId}`, async () => check(await (await db())
+    .from('attendance').select('date, status').eq('student_id', studentId).order('date', { ascending: false })));
 }
 
 // ---------- Parents (no account) ----------
@@ -297,6 +386,7 @@ export async function getParentView(token) {
     halaqa: { id: data.halaqa.id, name: data.halaqa.name, nameAr: data.halaqa.name_ar || '', program: data.halaqa.program, qaidaLessons: data.halaqa.qaida_lessons || 17 },
     school: data.school?.name || '',
     sessions: (data.sessions || []).map(sessionToApp),
+    attendance: data.attendance || [],
     awards,
   };
 }

@@ -323,3 +323,12 @@ a { color: var(--primary); }
   font-size: 13px; font-weight: 700; color: var(--ink);
 }
 .juz.done { background: var(--primary); color: var(--gold-bright); border-color: var(--primary); }
+
+/* ---- Attendance ---- */
+.att-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.att-btns { display: flex; gap: 6px; }
+.att { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: #fff; font-size: 18px; cursor: pointer; color: var(--muted); }
+.att.present.on { background: var(--status-good, #2e7d32); border-color: #2e7d32; color: #fff; }
+.att.late.on { background: #b26a00; border-color: #b26a00; color: #fff; }
+.att.absent.on { background: var(--danger); border-color: var(--danger); color: #fff; }
+.tabs a { font-size: 14px; padding: 9px 6px; }

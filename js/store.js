@@ -24,6 +24,12 @@ export const listSessionsForHalaqa = call('listSessionsForHalaqa');
 export const saveSession = call('saveSession');
 export const deleteSession = call('deleteSession');
 export const getParentView = call('getParentView');
+export const listAttendance = call('listAttendance');
+export const setAttendance = call('setAttendance');
+export const clearAttendance = call('clearAttendance');
+export const listAttendanceForStudent = call('listAttendanceForStudent');
+export const pendingCount = (...a) => impl().pendingCount(...a);
+export const flushOutbox = call('flushOutbox');
 
 // Demo-only helpers
 export const exportAll = (...a) => local.exportAll(...a);

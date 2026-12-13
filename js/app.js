@@ -97,7 +97,8 @@ function topbar(title, backHref) {
       <h1><a href="#/">${esc(title)}</a></h1>
       <a class="icon-btn" href="#/settings" aria-label="${t('settings')}">⚙︎</a>
     </header>
-    ${isDemo() ? `<div class="demo-banner">${t('demoBanner')}</div>` : ''}`;
+    ${isDemo() ? `<div class="demo-banner">${t('demoBanner')}</div>` : ''}
+    ${!isDemo() && store.pendingCount() ? `<div class="demo-banner">${t('pendingUpload').replace('{n}', store.pendingCount())}</div>` : ''}`;
 }
 
 const MIC_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>';
@@ -165,6 +166,7 @@ async function render() {
       if (!halaqa) return renderNotFound();
       if (parts[2] === 'record') return await renderRecord(halaqa, parts[3]);
       if (parts[2] === 'board') return await renderBoard(halaqa, parts[3] || 'today');
+      if (parts[2] === 'attendance') return await renderAttendance(halaqa, parts[3] || todayISO());
       if (parts[2] === 'edit') return await renderHalaqaForm(halaqa);
       return await renderHalaqa(halaqa);
     }
@@ -178,6 +180,16 @@ async function render() {
 }
 
 window.addEventListener('hashchange', render);
+
+// Internet came back: send everything that was saved offline.
+async function syncNow() {
+  if (isDemo() || !store.pendingCount()) return;
+  const sent = await store.flushOutbox().catch(() => 0);
+  if (sent) { toast(t('synced').replace('{n}', sent)); render(); }
+}
+window.addEventListener('online', syncNow);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
+setTimeout(syncNow, 1500);
 
 const PENDING_JOIN = 'irtaqi.pendingJoin';
 
@@ -523,6 +535,7 @@ function halaqaTabs(h, active) {
   return `<nav class="tabs">
     ${tab('students', `#/h/${h.id}`, t('students'))}
     ${tab('record', `#/h/${h.id}/record`, t('record'))}
+    ${tab('attendance', `#/h/${h.id}/attendance`, t('attendance'))}
     ${tab('board', `#/h/${h.id}/board`, t('leaderboard'))}
   </nav>`;
 }
@@ -749,10 +762,11 @@ async function renderRecord(h, preselectId) {
         .filter((p) => Object.keys(p).length > 1);
       const next = readScope('next');
       const akhlaq = readScope('session').akhlaq ?? null;
-      await store.saveSession({
+      const date = $('#date').value || todayISO();
+      const saved = await store.saveSession({
         studentId,
         halaqaId: h.id,
-        date: $('#date').value || todayISO(),
+        date,
         parts,
         akhlaq: akhlaq != null ? Math.max(0, Math.min(10, akhlaq)) : null,
         next: Object.keys(next).length ? next : null,
@@ -760,7 +774,12 @@ async function renderRecord(h, preselectId) {
         source: lastSource,
       });
       const name = students.find((s) => s.id === studentId)?.name || '';
-      toast(`${t('saved')} · ${name}`);
+      toast(`${saved?.queued ? t('savedOffline') : t('saved')} · ${name}`);
+      // A student who recited was here: mark present, unless the teacher already marked them.
+      try {
+        const marks = await store.listAttendance(h.id, date);
+        if (!marks[studentId]) await store.setAttendance(studentId, date, 'present');
+      } catch { /* attendance is a bonus: never block saving */ }
       // Clear the form for the next student, keep the date.
       $$('[data-scope]').forEach((el) => { el.value = ''; });
       $('#notes').value = '';
@@ -773,6 +792,82 @@ async function renderRecord(h, preselectId) {
       $('#save').disabled = false;
     }
   });
+}
+
+// ---------- Attendance ----------
+
+const STATUSES = [['present', '✓'], ['late', '⏱'], ['absent', '✗']];
+
+async function renderAttendance(h, date) {
+  const students = (await store.listStudents(h.id)).sort((a, b) => dn(a).localeCompare(dn(b)));
+  const marks = await store.listAttendance(h.id, date);
+  const row = (st) => {
+    const m = marks[st.id];
+    return `
+      <div class="card att-row">
+        <div class="grow"><strong>${esc(dn(st))}</strong>
+          ${m ? `<div class="muted small">${t(`att_${m}`)}</div>` : ''}</div>
+        <div class="att-btns">
+          ${STATUSES.map(([k, icon]) => `<button class="att ${k} ${m === k ? 'on' : ''}" data-st="${st.id}" data-k="${k}" aria-label="${t(`att_${k}`)}">${icon}</button>`).join('')}
+        </div>
+        ${m === 'absent' ? `<button class="icon-btn" data-wa="${st.id}" style="margin-top:8px">${t('tellParent')}</button>` : ''}
+      </div>`;
+  };
+  app.innerHTML = `
+    ${topbar(dn(h), `#/h/${h.id}`)}
+    <main>
+      ${halaqaTabs(h, 'attendance')}
+      <div class="row" style="margin-bottom:10px">
+        <input type="date" id="attDate" value="${date}" class="grow">
+        <button class="btn secondary" id="allPresent">${t('allPresent')}</button>
+      </div>
+      ${students.map(row).join('') || `<div class="empty-state">${t('noStudents')}</div>`}
+      <p class="muted small">${t('attHelp')}</p>
+    </main>`;
+
+  $('#attDate').addEventListener('change', (e) => { location.hash = `#/h/${h.id}/attendance/${e.target.value}`; });
+  $('#allPresent').addEventListener('click', async () => {
+    for (const st of students) if (!marks[st.id]) await store.setAttendance(st.id, date, 'present');
+    render();
+  });
+  $$('[data-st]').forEach((b) => b.addEventListener('click', async () => {
+    const { st, k } = b.dataset;
+    if (marks[st] === k) await store.clearAttendance(st, date); // tap again to undo a mistake
+    else {
+      const res = await store.setAttendance(st, date, k);
+      if (res?.queued) toast(t('savedOffline'));
+    }
+    render();
+  }));
+  $$('[data-wa]').forEach((b) => b.addEventListener('click', () => {
+    const st = students.find((x) => x.id === b.dataset.wa);
+    if (!st) return;
+    const lang = st.parentLang || 'en';
+    const name = lang === 'ar' && st.nameAr ? st.nameAr : st.name;
+    const hname = lang === 'ar' && h.nameAr ? h.nameAr : h.name;
+    const text = tIn(lang, 'absentMsg').replace('{name}', name).replace('{halaqa}', hname).replace('{date}', date)
+      + `\n${tIn(lang, 'shareSeeProgress')}: ${parentUrl(st)}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+  }));
+}
+
+// This month's attendance, for the student and parent pages.
+function attendanceSummary(rows) {
+  const month = todayISO().slice(0, 7);
+  const now = rows.filter((r) => String(r.date).startsWith(month));
+  if (!rows.length) return '';
+  const count = (k) => now.filter((r) => r.status === k).length;
+  const absences = rows.filter((r) => r.status === 'absent').slice(0, 5).map((r) => formatDate(String(r.date)));
+  return `
+    <section class="card">
+      <strong>${t('attendanceThisMonth')}</strong>
+      <div class="awards" style="grid-template-columns:1fr 1fr 1fr;margin-top:8px">
+        <div class="card award" style="padding:10px 4px"><div class="who" style="margin:0">${count('present')}</div><div class="label">${t('att_present')}</div></div>
+        <div class="card award" style="padding:10px 4px"><div class="who" style="margin:0">${count('late')}</div><div class="label">${t('att_late')}</div></div>
+        <div class="card award" style="padding:10px 4px"><div class="who" style="margin:0">${count('absent')}</div><div class="label">${t('att_absent')}</div></div>
+      </div>
+      ${absences.length ? `<div class="muted small" style="margin-top:8px">${t('lastAbsences')}: ${absences.join('، ')}</div>` : ''}
+    </section>`;
 }
 
 // ---------- Leaderboard ----------
@@ -995,6 +1090,7 @@ async function renderStudent(id) {
         <a class="btn" href="#/h/${h.id}/record/${student.id}">🎙︎ ${t('record')}</a>
       </div>
       ${progressPanel(sessions, h)}
+      ${attendanceSummary(await store.listAttendanceForStudent(student.id))}
       <section class="card">
         <strong>${t('names')}</strong>
         <div class="grid2">
@@ -1139,6 +1235,7 @@ async function renderParent(token) {
       ${won.length ? `<section class="card"><strong>🏆 ${t('awards')}</strong><div>${won.map((w) => `<span class="pill" style="margin:6px 4px 0 0">${w}</span>`).join('')}</div></section>` : ''}
       ${sessions.length ? progressSummary(sessions, h.program) : ''}
       ${progressPanel(sessions, h)}
+      ${attendanceSummary(view.attendance || [])}
       ${homework ? `<section class="card"><strong>${t('homework')}</strong><div style="margin-top:4px">${describePart(homework, h.program)}</div></section>` : ''}
       <section class="card">
         <strong>${t('history')}</strong>

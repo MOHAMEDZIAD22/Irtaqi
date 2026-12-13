@@ -2,7 +2,7 @@
 //
 // Lesson 8 (Ghiras v146-147): RAISE VERSION WITH EVERY CHANGE.
 // A new VERSION makes the browser install the new files; app.js then reloads the page once.
-const VERSION = 'irtaqi-v1.5.0';
+const VERSION = 'irtaqi-v1.6.0';
 
 const FILES = [
   './',
@@ -43,9 +43,21 @@ self.addEventListener('activate', (event) => {
 });
 
 // Network first for our own files (so updates show up fast), cache when offline.
+// The Supabase library from the CDN is cached too, so the app opens without internet.
+// (Only files are cached here. This file never touches the teacher's data.)
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET') return;
+  if (url.hostname === 'cdn.jsdelivr.net') {
+    event.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+      const copy = res.clone();
+      caches.open(VERSION).then((c) => c.put(req, copy));
+      return res;
+    })));
+    return;
+  }
+  if (url.origin !== location.origin) return;
   event.respondWith(
     fetch(req)
       .then((res) => {

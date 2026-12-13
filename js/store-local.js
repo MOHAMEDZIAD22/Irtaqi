@@ -8,7 +8,7 @@ import { newId, newToken, todayISO, dateToISO } from './util.js';
 const KEY = 'irtaqi.data.v1';
 
 function emptyData() {
-  return { version: 1, halaqat: [], students: [], sessions: [] };
+  return { version: 1, halaqat: [], students: [], sessions: [], attendance: [] };
 }
 
 function load() {
@@ -136,6 +136,36 @@ export async function deleteSession(id) {
   persist(data);
 }
 
+// ---------- Attendance ----------
+
+export async function listAttendance(halaqaId, date) {
+  const data = load();
+  const ids = new Set(data.students.filter((s) => s.halaqaId === halaqaId).map((s) => s.id));
+  return Object.fromEntries(data.attendance.filter((a) => a.date === date && ids.has(a.studentId)).map((a) => [a.studentId, a.status]));
+}
+
+export async function setAttendance(studentId, date, status) {
+  const data = load();
+  const row = data.attendance.find((a) => a.studentId === studentId && a.date === date);
+  if (row) row.status = status; else data.attendance.push({ studentId, date, status });
+  persist(data);
+  return { queued: false };
+}
+
+export async function clearAttendance(studentId, date) {
+  const data = load();
+  data.attendance = data.attendance.filter((a) => !(a.studentId === studentId && a.date === date));
+  persist(data);
+}
+
+export async function listAttendanceForStudent(studentId) {
+  return load().attendance.filter((a) => a.studentId === studentId).sort((a, b) => b.date.localeCompare(a.date))
+    .map(({ date, status }) => ({ date, status }));
+}
+
+export const pendingCount = () => 0;
+export async function flushOutbox() { return 0; }
+
 // ---------- Backup ----------
 
 export async function exportAll() {
@@ -219,5 +249,5 @@ export async function getParentView(token) {
   const board = leaderboard(await listStudents(halaqa.id), await listSessionsForHalaqa(halaqa.id), 'week', todayISO());
   const awards = [['bestOverall', board.overall], ['bestRecitation', board.recitation], ['bestAkhlaq', board.akhlaq], ['mostImproved', board.improved]]
     .filter(([, row]) => row && row.student.id === student.id).map(([k]) => k);
-  return { student, halaqa, school: '', sessions, awards };
+  return { student, halaqa, school: '', sessions, awards, attendance: await listAttendanceForStudent(student.id) };
 }
