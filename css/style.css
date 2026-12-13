@@ -250,3 +250,39 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); o
 
 a { color: var(--primary); }
 .card a:not(.btn) { font-weight: 600; }
+
+/* ---- Award buttons ---- */
+.award-actions { display: flex; gap: 6px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
+.award-actions .icon-btn { min-height: 34px; font-size: 13px; text-decoration: none; display: inline-flex; align-items: center; }
+
+/* ---- Certificate ---- */
+.certificate {
+  background: #fffdf7;
+  border: 10px double var(--gold-bright);
+  outline: 2px solid var(--primary);
+  outline-offset: -22px;
+  border-radius: 6px;
+  padding: 40px 28px 30px;
+  text-align: center;
+  color: var(--ink);
+  aspect-ratio: 1 / 1.414; /* A4 portrait */
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+}
+.cert-logo { width: 64px; height: 64px; border-radius: 14px; margin: 0 auto 6px; }
+.cert-title { font-size: 28px; font-weight: 800; color: var(--primary); letter-spacing: 0.5px; }
+.cert-line { font-size: 15px; color: var(--muted); }
+.cert-name { font-size: 34px; font-weight: 800; color: var(--gold); margin: 4px 0; }
+.cert-award { font-size: 22px; font-weight: 700; color: var(--primary); }
+.cert-quote { font-size: 14px; font-style: italic; color: var(--muted); margin-top: 14px; }
+.cert-sign { display: flex; justify-content: space-between; margin-top: 26px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+
+@media print {
+  .no-print, .topbar, .demo-banner, #toast { display: none !important; }
+  body { background: #fff; }
+  main { padding: 0; max-width: none; }
+  .certificate { height: 96vh; aspect-ratio: auto; }
+  @page { size: A4 portrait; margin: 10mm; }
+}

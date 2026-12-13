@@ -13,8 +13,8 @@
 //   #/settings             language, backup
 
 import * as store from './store.js';
-import { t, getLang, setLang, applyLang } from './i18n.js';
-import { esc, todayISO, readNumber } from './util.js';
+import { t, tIn, getLang, setLang, applyLang } from './i18n.js';
+import { esc, todayISO, readNumber, dateToISO } from './util.js';
 import { SURAHS } from './surahs.js';
 import { parseTranscript } from './parser.js';
 import { voiceSupported, startListening } from './voice.js';
@@ -147,6 +147,7 @@ async function render() {
       return await renderHalaqa(halaqa);
     }
     if (parts[0] === 's' && parts[1]) return await renderStudent(parts[1]);
+    if (parts[0] === 'cert' && parts[3]) return await renderCertificate(parts[1], parts[2], parts[3], parts[4]);
     return renderNotFound();
   } catch (err) {
     console.error(err);
@@ -689,16 +690,33 @@ async function renderRecord(h, preselectId) {
 
 // ---------- Leaderboard ----------
 
-function awardCards(board) {
-  const card = (label, row, value) => row
-    ? `<div class="card award"><div class="label">${label}</div><div class="who">${esc(row.student.name)}</div><div class="value">${value}</div></div>`
-    : `<div class="card award empty"><div class="label">${label}</div><div class="who">${t('noData')}</div></div>`;
+function awardCards(board, h, period) {
+  const card = (key, icon, row, value) => {
+    if (!row) return `<div class="card award empty"><div class="label">${icon} ${t(key)}</div><div class="who">${t('noData')}</div></div>`;
+    const id = row.student.id;
+    return `<div class="card award"><div class="label">${icon} ${t(key)}</div><div class="who">${esc(row.student.name)}</div><div class="value">${value}</div>
+      <div class="award-actions">
+        <button class="icon-btn" data-share="${id}" data-award="${key}" aria-label="${t('sendToParent')}">${t('sendShort')}</button>
+        <a class="icon-btn" href="#/cert/${id}/${key}/${period}" aria-label="${t('certificate')}">${t('certShort')}</a>
+      </div></div>`;
+  };
   return `<div class="awards">
-    ${card(`🏆 ${t('bestOverall')}`, board.overall, board.overall && `${fmt(board.overall.overall)} ${t('points')}`)}
-    ${card(`📖 ${t('bestRecitation')}`, board.recitation, board.recitation && `${fmt(board.recitation.recitation)}%`)}
-    ${card(`🌿 ${t('bestAkhlaq')}`, board.akhlaq, board.akhlaq && `${fmt(board.akhlaq.akhlaq)}/10`)}
-    ${card(`📈 ${t('mostImproved')}`, board.improved, board.improved && `${t('improvedBy')} +${fmt(board.improved.improvement)}%`)}
+    ${card('bestOverall', '🏆', board.overall, board.overall && `${fmt(board.overall.overall)} ${t('points')}`)}
+    ${card('bestRecitation', '📖', board.recitation, board.recitation && `${fmt(board.recitation.recitation)}%`)}
+    ${card('bestAkhlaq', '🌿', board.akhlaq, board.akhlaq && `${fmt(board.akhlaq.akhlaq)}/10`)}
+    ${card('mostImproved', '📈', board.improved, board.improved && `${t('improvedBy')} +${fmt(board.improved.improvement)}%`)}
   </div>`;
+}
+
+// A ready WhatsApp message for the parent, in the PARENT's language.
+function shareAward(student, awardKey, h, period) {
+  const lang = student.parentLang || 'en';
+  const text = tIn(lang, period === 'week' ? 'shareAwardWeek' : 'shareAwardToday')
+    .replace('{name}', student.name)
+    .replace('{award}', tIn(lang, awardKey))
+    .replace('{halaqa}', h.name)
+    + `\n${tIn(lang, 'shareSeeProgress')}: ${parentUrl(student)}`;
+  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
 }
 
 async function renderBoard(h, period) {
@@ -713,8 +731,54 @@ async function renderBoard(h, period) {
         <a href="#/h/${h.id}/board/today" class="${period !== 'week' ? 'active' : ''}">${t('today')}</a>
         <a href="#/h/${h.id}/board/week" class="${period === 'week' ? 'active' : ''}">${t('thisWeek')}</a>
       </nav>
-      ${awardCards(board)}
+      ${awardCards(board, h, period === 'week' ? 'week' : 'today')}
+      <p class="muted small">${t('awardsHow')}</p>
     </main>`;
+  $$('[data-share]').forEach((b) => b.addEventListener('click', () => {
+    const st = students.find((x) => x.id === b.dataset.share);
+    if (st) shareAward(st, b.dataset.award, h, period === 'week' ? 'week' : 'today');
+  }));
+}
+
+// ---------- Certificate (print or save as PDF) ----------
+
+const AWARD_KEYS = ['bestOverall', 'bestRecitation', 'bestAkhlaq', 'mostImproved'];
+
+async function renderCertificate(studentId, awardKey, period, langArg) {
+  const student = await store.getStudent(studentId);
+  if (!student || !AWARD_KEYS.includes(awardKey)) return renderNotFound();
+  const h = await store.getHalaqa(student.halaqaId);
+  if (!h) return renderNotFound();
+  const school = isDemo() ? null : await store.account.currentSchool();
+  // The certificate is written in the parent's language unless the teacher switches it.
+  const lang = langArg === 'ar' || langArg === 'en' ? langArg : (student.parentLang || 'en');
+  const L = (k) => tIn(lang, k);
+  const end = new Date();
+  const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - 6);
+  const fmtD = (d) => d.toLocaleDateString(lang === 'ar' ? 'ar' : 'en-US', { day: 'numeric', month: 'long', year: 'numeric' });
+  const when = period === 'week' ? `${L('certWeek')} ${fmtD(start)} – ${fmtD(end)}` : fmtD(end);
+
+  app.innerHTML = `
+    <div class="no-print">${topbar(t('certificate'), `#/h/${h.id}/board/${period}`)}</div>
+    <main>
+      <div class="btn-row no-print" style="margin-top:0;margin-bottom:12px">
+        <button class="btn" id="print">${t('printCert')}</button>
+        <a class="btn secondary" href="#/cert/${student.id}/${awardKey}/${period}/${lang === 'ar' ? 'en' : 'ar'}">${lang === 'ar' ? 'English' : 'العربية'}</a>
+      </div>
+      <div class="certificate" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" lang="${lang}">
+        <img src="icons/icon.svg" alt="" class="cert-logo">
+        <div class="cert-title">${L('certTitle')}</div>
+        <div class="cert-line">${L('certPresented')}</div>
+        <div class="cert-name">${esc(student.name)}</div>
+        <div class="cert-line">${L('certFor')}</div>
+        <div class="cert-award">${L(awardKey)}</div>
+        <div class="cert-line">${when}</div>
+        <div class="cert-line">${esc(h.name)}${school ? ` · ${esc(school.name)}` : ''}</div>
+        <div class="cert-quote">${L('certHadith')}</div>
+        <div class="cert-sign"><span>${L('certTeacher')}</span><span>Irtaqi · ارتقِ</span></div>
+      </div>
+    </main>`;
+  $('#print').addEventListener('click', () => window.print());
 }
 
 // ---------- Student page ----------

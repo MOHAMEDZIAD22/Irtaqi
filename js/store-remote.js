@@ -251,13 +251,17 @@ export async function deleteSession(id) {
 // ---------- Parents (no account) ----------
 
 export async function getParentView(token) {
-  const data = check(await (await db()).rpc('parent_view', { token }));
+  const c = await db();
+  const data = check(await c.rpc('parent_view', { token }));
   if (!data) return null;
+  // Weekly awards are worked out by the database (parents cannot see other students).
+  const { todayISO } = await import('./util.js');
+  const awards = check(await c.rpc('parent_awards', { token, today: todayISO() })) || [];
   return {
     student: { name: data.student.name, parentLang: data.student.parent_lang },
     halaqa: { id: data.halaqa.id, name: data.halaqa.name, program: data.halaqa.program },
     school: data.school?.name || '',
     sessions: (data.sessions || []).map(sessionToApp),
-    awards: [],
+    awards,
   };
 }
