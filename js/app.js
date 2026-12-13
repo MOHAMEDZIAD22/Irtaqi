@@ -103,6 +103,66 @@ function topbar(title, backHref) {
 
 const MIC_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>';
 
+// ---------- Install the app on the phone (like Ghiras) ----------
+// Android / Chrome: the browser gives us an install prompt we can show with a button.
+// iPhone: Safari has no prompt, so we show the 3 steps (Share -> Add to Home Screen -> Add).
+
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; refreshInstallCard(); });
+window.addEventListener('appinstalled', () => { installPrompt = null; try { localStorage.setItem('irtaqi.installed', '1'); } catch { /* ignore */ } refreshInstallCard(); });
+
+const isInstalled = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true
+  || localStorage.getItem('irtaqi.installed') === '1';
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isIOSSafari = () => isIOS() && !/crios|fxios|edgios|gsa/i.test(navigator.userAgent);
+
+function installCard({ force = false } = {}) {
+  if (isInstalled()) return force ? `<section class="card"><strong>📲 ${t('installTitle')}</strong><div class="muted small">${t('installDone')}</div></section>` : '';
+  const later = Number(localStorage.getItem('irtaqi.installLater') || 0);
+  if (!force && Date.now() - later < 14 * 864e5) return ''; // "Later" hides it for 2 weeks
+  let body;
+  if (installPrompt) {
+    body = `<div class="btn-row"><button class="btn" id="installBtn">${t('installNow')}</button></div>`;
+  } else if (isIOS() && !isIOSSafari()) {
+    body = `<div class="small">${t('installOpenSafari')}</div>`;
+  } else if (isIOS()) {
+    body = `<ol class="small install-steps"><li>${t('installStep1')}</li><li>${t('installStep2')}</li><li>${t('installStep3')}</li></ol>`;
+  } else {
+    body = `<div class="small">${t('installMenu')}</div>`;
+  }
+  return `
+    <section class="card install-card" id="installCard">
+      <div class="row"><strong class="grow">📲 ${t('installTitle')}</strong>
+        ${force ? '' : `<button class="icon-btn" id="installLater">${t('later')}</button>`}</div>
+      <div class="muted small">${t('installWhy')}</div>
+      ${body}
+    </section>`;
+}
+
+function wireInstallCard() {
+  $('#installBtn')?.addEventListener('click', async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    await installPrompt.userChoice.catch(() => null);
+    installPrompt = null;
+    refreshInstallCard();
+  });
+  $('#installLater')?.addEventListener('click', () => {
+    localStorage.setItem('irtaqi.installLater', String(Date.now()));
+    $('#installCard')?.remove();
+  });
+}
+
+function refreshInstallCard() {
+  const old = document.getElementById('installCard');
+  if (!old) return;
+  const force = old.dataset.force === '1';
+  const wrap = document.createElement('div');
+  wrap.innerHTML = installCard({ force });
+  old.replaceWith(...wrap.childNodes);
+  wireInstallCard();
+}
+
 // ---------- Router ----------
 
 let stopVoice = null;
@@ -152,7 +212,12 @@ async function render() {
         try { localStorage.setItem(PENDING_JOIN, parts[1]); } catch { /* ignore */ }
         if (user) return await finishJoin();
       }
-      if (!user) return renderAuth('login');
+      if (!user) {
+        // A parent who installed the app: open their child's page, not the teacher login.
+        const parentToken = localStorage.getItem('irtaqi.parentToken');
+        if (parentToken && parts.length === 0) { location.hash = `#/p/${parentToken}`; return; }
+        return renderAuth('login');
+      }
       if (localStorage.getItem(PENDING_JOIN)) return await finishJoin();
       const school = await acc.currentSchool();
       if (!school) return renderOnboarding();
@@ -436,7 +501,7 @@ async function renderHome() {
     return `
       <a class="card" href="#/h/${h.id}">
         <div class="row">
-          <div class="grow"><strong>${esc(h.name)}</strong><div class="muted">${n} ${t('students')}</div></div>
+          <div class="grow"><strong>${esc(dn(h))}</strong><div class="muted">${n} ${t('students')}</div></div>
           <span class="pill">${t(`prog_${h.program}`)}</span>
         </div>
       </a>`;
@@ -448,6 +513,7 @@ async function renderHome() {
       ${school ? `<a class="card row" href="#/school" style="text-decoration:none;color:inherit">
         <span class="grow"><span class="muted small">${t('school')}</span><br><strong>${esc(school.name)}</strong></span>
         <span class="pill">${t(`role_${school.role}`)}</span></a>` : ''}
+      ${installCard()}
       <h2>${t('halaqat')}</h2>
       ${cards.join('') || `<div class="empty-state">${t('noHalaqat')}</div>`}
       <div class="btn-row">
@@ -456,6 +522,7 @@ async function renderHome() {
       </div>
     </main>`;
   $('#sample')?.addEventListener('click', async () => { await store.loadSample(); render(); });
+  wireInstallCard();
 }
 
 // ---------- Create / edit halaqa ----------
@@ -555,7 +622,7 @@ async function renderHalaqa(h) {
       return `
         <div class="card row">
           <a class="grow" href="#/s/${s.id}" style="color:inherit;text-decoration:none">
-            <strong>${esc(s.name)}</strong>
+            <strong>${esc(dn(s))}</strong>
             <div class="muted small">${last ? `${t('lastSession')}: ${formatDate(last.date)}${score != null ? ` · ${fmt(score)}%` : ''}` : t('never')}</div>
           </a>
           <a class="icon-btn" href="#/h/${h.id}/record/${s.id}" aria-label="${t('record')}">🎙︎</a>
@@ -564,7 +631,7 @@ async function renderHalaqa(h) {
     .join('');
 
   app.innerHTML = `
-    ${topbar(h.name, '#/')}
+    ${topbar(dn(h), '#/')}
     <main>
       ${halaqaTabs(h, 'students')}
       <div class="row" style="margin-bottom:10px">
@@ -639,7 +706,7 @@ async function renderRecord(h, preselectId) {
   let voiceLang = getLang();
 
   app.innerHTML = `
-    ${topbar(h.name, `#/h/${h.id}`)}
+    ${topbar(dn(h), `#/h/${h.id}`)}
     <main>
       ${halaqaTabs(h, 'record')}
       <section class="card voice">
@@ -660,7 +727,7 @@ async function renderRecord(h, preselectId) {
             <label for="student">${t('student')}</label>
             <select id="student">
               <option value="">${t('chooseStudent')}</option>
-              ${students.map((s) => `<option value="${s.id}" ${s.id === preselectId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+              ${students.map((s) => `<option value="${s.id}" ${s.id === preselectId ? 'selected' : ''}>${esc(dn(s))}</option>`).join('')}
             </select>
           </div>
           <div><label for="date">${t('date')}</label><input type="date" id="date" value="${todayISO()}"></div>
@@ -923,6 +990,9 @@ async function renderParentReport(token, ym) {
   });
   $('#print').addEventListener('click', () => window.print());
   $('#lang').addEventListener('click', () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); render(); });
+  wireInstallCard();
+  // Remember the child's page, so the installed app opens straight to it.
+  try { localStorage.setItem('irtaqi.parentToken', token); } catch { /* ignore */ }
 }
 
 // ---------- Attendance ----------
@@ -1007,7 +1077,7 @@ function awardCards(board, h, period) {
   const card = (key, icon, row, value) => {
     if (!row) return `<div class="card award empty"><div class="label">${icon} ${t(key)}</div><div class="who">${t('noData')}</div></div>`;
     const id = row.student.id;
-    return `<div class="card award"><div class="label">${icon} ${t(key)}</div><div class="who">${esc(row.student.name)}</div><div class="value">${value}</div>
+    return `<div class="card award"><div class="label">${icon} ${t(key)}</div><div class="who">${esc(dn(row.student))}</div><div class="value">${value}</div>
       <div class="award-actions">
         <button class="icon-btn" data-share="${id}" data-award="${key}" aria-label="${t('sendToParent')}">${t('sendShort')}</button>
         <a class="icon-btn" href="#/cert/${id}/${key}/${period}" aria-label="${t('certificate')}">${t('certShort')}</a>
@@ -1037,7 +1107,7 @@ async function renderBoard(h, period) {
   const sessions = await store.listSessionsForHalaqa(h.id);
   const board = leaderboard(students, sessions, period === 'week' ? 'week' : 'today', todayISO());
   app.innerHTML = `
-    ${topbar(h.name, `#/h/${h.id}`)}
+    ${topbar(dn(h), `#/h/${h.id}`)}
     <main>
       ${halaqaTabs(h, 'board')}
       <nav class="tabs">
@@ -1215,7 +1285,7 @@ async function renderStudent(id) {
   }
 
   app.innerHTML = `
-    ${topbar(student.name, `#/h/${h.id}`)}
+    ${topbar(dn(student), `#/h/${h.id}`)}
     <main>
       <div class="btn-row" style="margin-top:0;margin-bottom:12px">
         <a class="btn" href="#/h/${h.id}/record/${student.id}">🎙︎ ${t('record')}</a>
@@ -1363,6 +1433,7 @@ async function renderParent(token) {
     <header class="topbar"><img class="brand" src="icons/icon.svg" alt=""><h1>${t('appName')}</h1>
       <button class="icon-btn" id="lang">${getLang() === 'ar' ? 'EN' : 'ع'}</button></header>
     <main>
+      ${installCard()}
       <h2>${t('progressOf')} ${esc(dn(student))}</h2>
       <div class="muted" style="margin-bottom:12px">${view.school ? `${esc(view.school)} · ` : ''}${esc(dn(h))} · ${t(`prog_${h.program}`)}</div>
       ${won.length ? `<section class="card"><strong>🏆 ${t('awards')}</strong><div>${won.map((w) => `<span class="pill" style="margin:6px 4px 0 0">${w}</span>`).join('')}</div></section>` : ''}
@@ -1416,8 +1487,10 @@ async function renderSettings() {
           <button class="btn danger" id="reset">${t('resetData')}</button>
         </div>
       </section>` : ''}
+      ${installCard({ force: true }).replace('id="installCard"', 'id="installCard" data-force="1"')}
       <p class="muted small" style="text-align:center">Irtaqi · ${document.documentElement.dataset.version || ''}</p>
     </main>`;
+  wireInstallCard();
 
   $$('[data-lang]').forEach((b) => b.addEventListener('click', () => { setLang(b.dataset.lang); render(); }));
   $('#logout')?.addEventListener('click', async () => { await store.account.signOut(); location.hash = '#/'; render(); });

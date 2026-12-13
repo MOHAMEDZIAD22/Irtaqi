@@ -337,3 +337,8 @@ a { color: var(--primary); }
 .pill.test { background: var(--gold-soft); color: #7a5a14; font-size: 12px; }
 .report { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
 @media print { .report { border: none; padding: 0; } }
+
+/* ---- Install card ---- */
+.install-card { border-color: var(--gold-bright); background: var(--gold-soft); }
+.install-steps { margin: 8px 0 0; padding-inline-start: 20px; }
+.install-steps li { margin: 4px 0; }
