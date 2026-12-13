@@ -36,6 +36,8 @@ export const pushSubscribe = call('pushSubscribe');
 export const notifyParent = call('notifyParent');
 export const pendingCount = (...a) => impl().pendingCount(...a);
 export const flushOutbox = call('flushOutbox');
+export const stuckItems = (...a) => impl().stuckItems(...a);
+export const removeStuck = (...a) => impl().removeStuck(...a);
 
 // Demo-only helpers
 export const exportAll = (...a) => local.exportAll(...a);

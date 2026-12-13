@@ -29,6 +29,7 @@ import { renderRecord } from './screens/record.js';
 import { renderParentReport, renderTeacherReport } from './screens/report.js';
 import { renderSchool } from './screens/school.js';
 import { renderSettings } from './screens/settings.js';
+import { renderOutbox } from './screens/outbox.js';
 import { renderPrivacy, renderStudent } from './screens/student.js';
 import { $, app, friendlyError, isNetworkError, state, toast } from './ui.js';
 import { todayISO } from './util.js';
@@ -111,6 +112,7 @@ export async function render() {
     if (parts[0] === 's' && parts[1]) return await renderStudent(parts[1]);
     if (parts[0] === 'cert' && parts[3]) return await renderCertificate(parts[1], parts[2], parts[3], parts[4]);
     if (parts[0] === 'dashboard') return await renderDashboard();
+    if (parts[0] === 'outbox') return await renderOutbox();
     return renderNotFound();
   } catch (err) {
     console.error(err);
@@ -123,8 +125,13 @@ window.addEventListener('hashchange', render);
 // Internet came back: send everything that was saved offline.
 async function syncNow() {
   if (isDemo() || !store.pendingCount()) return;
+  const stuckBefore = store.stuckItems().length;
   const sent = await store.flushOutbox().catch(() => 0);
-  if (sent) { toast(t('synced').replace('{n}', sent)); render(); }
+  const stuckNow = store.stuckItems().length;
+  // Something the server refused: tell the teacher (it waits on the "Not sent" page).
+  if (stuckNow > stuckBefore) toast(t('stuckCard').replace('{n}', stuckNow), true);
+  else if (sent) toast(t('synced').replace('{n}', sent));
+  if (sent || stuckNow > stuckBefore) render();
 }
 window.addEventListener('online', syncNow);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });

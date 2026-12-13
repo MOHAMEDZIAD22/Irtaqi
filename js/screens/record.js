@@ -10,6 +10,7 @@ import { SURAHS } from '../surahs.js';
 import { $, $$, app, dn, MIC_ICON, partLabel, state, surahName, toast, topbar } from '../ui.js';
 import { esc, readNumber, todayISO } from '../util.js';
 import { startListening, voiceSupported } from '../voice.js';
+import { validateSession } from '../validate.js';
 
 // ---------- Record a session (voice + form) ----------
 
@@ -20,8 +21,11 @@ export function surahOptions(selected) {
 
 // One number box. type="text" + inputmode="numeric" shows the number keyboard but
 // still accepts Arabic digits ١٢٣ (type="number" would reject them). Lesson 6.
+// Each field gets an id and its label points to it (screen readers read the label).
+const fid = (scope, key) => `f-${scope.replace(/[^a-z0-9]/gi, '-')}-${key}`;
+
 export function numField(key, label, scope) {
-  return `<div><label>${label}</label><input type="text" inputmode="numeric" data-scope="${scope}" data-key="${key}"></div>`;
+  return `<div><label for="${fid(scope, key)}">${label}</label><input type="text" inputmode="numeric" id="${fid(scope, key)}" data-scope="${scope}" data-key="${key}"></div>`;
 }
 
 export function partFields(program, scope) {
@@ -29,11 +33,11 @@ export function partFields(program, scope) {
     return `<div class="grid3">${numField('lesson', t('lesson'), scope)}${numField('page', t('page'), scope)}${numField('score', t('score'), scope)}</div>`;
   }
   const topic = program === 'tajweed'
-    ? `<label>${t('topic')}</label><input type="text" data-scope="${scope}" data-key="topic" autocomplete="off">` : '';
+    ? `<label for="${fid(scope, 'topic')}">${t('topic')}</label><input type="text" id="${fid(scope, 'topic')}" data-scope="${scope}" data-key="topic" autocomplete="off">` : '';
   return `
     ${topic}
-    <label>${t('surah')}</label>
-    <select data-scope="${scope}" data-key="surah">${surahOptions()}</select>
+    <label for="${fid(scope, 'surah')}">${t('surah')}</label>
+    <select id="${fid(scope, 'surah')}" data-scope="${scope}" data-key="surah">${surahOptions()}</select>
     <div class="grid3">${numField('fromAyah', t('fromAyah'), scope)}${numField('toAyah', t('toAyah'), scope)}${numField('score', t('score'), scope)}</div>
     <div class="grid2">
       ${program === 'hifz' ? numField('mistakesHifz', t('mistakesHifz'), scope) : '<div></div>'}
@@ -46,8 +50,8 @@ export function nextFields(program) {
     return `<div class="grid2">${numField('lesson', t('lesson'), 'next')}${numField('page', t('page'), 'next')}</div>`;
   }
   return `
-    <label>${t('surah')}</label>
-    <select data-scope="next" data-key="surah">${surahOptions()}</select>
+    <label for="${fid('next', 'surah')}">${t('surah')}</label>
+    <select id="${fid('next', 'surah')}" data-scope="next" data-key="surah">${surahOptions()}</select>
     <div class="grid2">${numField('fromAyah', t('fromAyah'), 'next')}${numField('toAyah', t('toAyah'), 'next')}</div>`;
 }
 
@@ -187,7 +191,8 @@ export async function renderRecord(h, preselectId) {
           if (parsed.found) {
             fillForm(parsed);
             lastSource = 'voice';
-            toast(t('voiceFilled'));
+            // Two names in one sentence: the form does not guess which one.
+            toast(parsed.manyStudents ? t('voiceTwoStudents') : t('voiceFilled'), Boolean(parsed.manyStudents));
           } else {
             toast(t('voiceNothing'), true);
           }
@@ -228,6 +233,43 @@ export async function renderRecord(h, preselectId) {
     return out;
   }
 
+  // Point at the wrong field and say what is wrong.
+  function showProblem({ scope, key, error, n }) {
+    const el = $(`[data-scope="${scope}"][data-key="${key}"]`);
+    const label = el?.closest('div')?.querySelector('label')?.textContent || '';
+    toast(`${label ? `${label}: ` : ''}${t(error).replace('{n}', n ?? '')}`, true);
+    if (el) {
+      el.classList.add('invalid');
+      el.setAttribute('aria-invalid', 'true');
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el.focus({ preventScroll: true });
+    }
+  }
+  $('#form').addEventListener('input', (e) => {
+    if (e.target.classList?.contains('invalid')) { e.target.classList.remove('invalid'); e.target.removeAttribute('aria-invalid'); }
+  });
+
+  // Opened from "Sessions not sent" to fix one: fill the form with it.
+  let fixingQid = null;
+  try {
+    const stash = JSON.parse(sessionStorage.getItem('irtaqi.fixStuck') || 'null');
+    sessionStorage.removeItem('irtaqi.fixStuck');
+    if (stash && stash.record?.halaqaId === h.id) {
+      fixingQid = stash.qid;
+      const r = stash.record;
+      $('#student').value = r.studentId;
+      $('#date').value = r.date;
+      for (const p of r.parts || []) for (const [k, v] of Object.entries(p)) if (k !== 'part') setField(`part:${p.part}`, k, v);
+      if (r.next) for (const [k, v] of Object.entries(r.next)) setField('next', k, v);
+      setField('session', 'akhlaq', r.akhlaq);
+      $('#notes').value = r.notes || '';
+      if (r.kind === 'test') { $('#isTest').checked = true; $('#testTitle').hidden = false; $('#testTitle').value = r.testTitle || ''; }
+      const problem = validateSession(r, { program: h.program, qaidaLessons: h.qaidaLessons || 17 });
+      if (problem) setTimeout(() => showProblem(problem), 300);
+      else toast(t('stuckFixHint'));
+    }
+  } catch { /* nothing to fix */ }
+
   let saving = false;
   $('#form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -244,18 +286,24 @@ export async function renderRecord(h, preselectId) {
       const next = readScope('next');
       const akhlaq = readScope('session').akhlaq ?? null;
       const date = $('#date').value || todayISO();
-      const saved = await store.saveSession({
+      const record = {
         studentId,
         halaqaId: h.id,
         date,
         parts,
-        akhlaq: akhlaq != null ? Math.max(0, Math.min(10, akhlaq)) : null,
+        akhlaq,
         next: Object.keys(next).length ? next : null,
         notes: $('#notes').value.trim(),
         source: lastSource,
         kind: $('#isTest').checked ? 'test' : 'lesson',
         testTitle: $('#isTest').checked ? ($('#testTitle').value.trim() || t('weeklyTest')) : '',
-      });
+      };
+      // Check the numbers first (ayah 9 to 3, 150%, -4 mistakes ... are refused here).
+      const problem = validateSession(record, { program: h.program, qaidaLessons: h.qaidaLessons || 17 });
+      if (problem) { showProblem(problem); return; }
+      const saved = await store.saveSession(record);
+      // This replaced a session that was stuck in the outbox: remove the stuck copy.
+      if (fixingQid) { store.removeStuck(fixingQid); fixingQid = null; }
       const name = dn(students.find((s) => s.id === studentId) || { name: '' });
       toast(`${saved?.queued ? t('savedOffline') : t('saved')} · ${name}`);
       // Tell the parents right away (only if they turned notifications on).

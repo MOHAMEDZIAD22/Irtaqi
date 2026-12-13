@@ -52,7 +52,14 @@ export async function renderSettings() {
   wireInstallCard();
 
   $$('[data-lang]').forEach((b) => b.addEventListener('click', () => { setLang(b.dataset.lang); render(); }));
-  $('#logout')?.addEventListener('click', async () => { await store.account.signOut(); location.hash = '#/'; render(); });
+  $('#logout')?.addEventListener('click', async () => {
+    // Unsent work stays on this phone for this teacher; say so before logging out.
+    const n = await store.account.myPendingCount().catch(() => 0);
+    if (n && !confirm(t('logoutPending').replace('{n}', n))) return;
+    await store.account.signOut();
+    location.hash = '#/';
+    render();
+  });
   wireBackup('Demo');
   $('#leaveDemo')?.addEventListener('click', () => { setDemo(false); location.hash = '#/'; render(); });
   $('#export')?.addEventListener('click', async () => {

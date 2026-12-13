@@ -40,8 +40,14 @@ const NUMBER_WORDS = {
   'سبعه': 7, 'ثمان': 8, 'ثماني': 8, 'ثمانيه': 8, 'تمان': 8, 'تمانيه': 8, 'تسع': 9, 'تسعه': 9,
   'عشر': 10, 'عشره': 10, 'عشرين': 20, 'عشرون': 20, 'ثلاثين': 30, 'تلاتين': 30, 'اربعين': 40,
   'خمسين': 50, 'ستين': 60, 'سبعين': 70, 'ثمانين': 80, 'تمانين': 80, 'تسعين': 90,
-  'ميه': 100, 'مايه': 100, 'مئه': 100, 'مية': 100,
+  'ميه': 100, 'مايه': 100, 'مئه': 100, 'مية': 100, 'مائه': 100,
+  'مئتين': 200, 'مئتان': 200, 'ميتين': 200, 'متين': 200, 'مايتين': 200, 'مائتين': 200, 'مائتان': 200,
 };
+// 300 to 900 written as one word: "ثلاثمئه", "تلتميه", "خمسمايه" ...
+for (const [stem, v] of [[['ثلاث', 'ثلاثه', 'تلت', 'تلات', 'تلاث'], 3], [['اربع', 'ربع'], 4], [['خمس'], 5], [['ست'], 6],
+  [['سبع'], 7], [['ثمان', 'ثمن', 'تمن', 'تمان'], 8], [['تسع'], 9]]) {
+  for (const st of stem) for (const h of ['مئه', 'ميه', 'مايه', 'مائه']) NUMBER_WORDS[st + h] = v * 100;
+}
 
 function wordValue(token) {
   if (token in NUMBER_WORDS) return NUMBER_WORDS[token];
@@ -69,13 +75,15 @@ export function wordsToDigits(text) {
     if (typeof prev === 'object' && (prev.word || !isDigit)) {
       const p = prev.n;
       const tens = (x) => x >= 20 && x < 100 && x % 10 === 0;
-      if ((tens(p) && value < 10) || (p < 10 && tens(value))) {
-        out.length = j; // drop the joining word too
-        out.push({ n: p + value, word: true });
-        continue;
-      }
+      const lo = p % 100; // what comes after the hundreds: 255 -> 55
+      const join = () => { out.length = j; out.push({ n: p + value, word: true }); }; // drops the "and" too
+      // Under 100: "ninety five", "خمسه وتسعين"
+      if (p < 100 && ((tens(p) && value < 10) || (p < 10 && tens(value)))) { join(); continue; }
+      // "two hundred": 2 x 100
       if (p < 10 && value === 100) { out.length = j; out.push({ n: p * 100, word: true }); continue; }
-      if (p === 100 && value < 100) { out.length = j; out.push({ n: 100 + value, word: true }); continue; }
+      // After hundreds: "مئتين وخمسه وخمسين" = 200 + 5 + 50, "two hundred fifty five" = 200 + 50 + 5
+      if (p >= 100 && p < 1000 && value < 100 && (
+        (lo === 0) || (lo > 0 && lo < 10 && tens(value)) || (tens(lo) && value < 10))) { join(); continue; }
     }
     out.push({ n: value, word: !isDigit });
   }
@@ -85,6 +93,15 @@ export function wordsToDigits(text) {
 // ---------- 3. Surah names ----------
 
 const RISKY = new Set(['sad', 'nas', 'fil']); // common English words; need the full "al-/surat" form
+
+const ALIASES = [
+  ['تبارك', 67], ['tabarak', 67], ['tabaarak', 67],
+  ['عم', 78, true], ['عم يتساءلون', 78], ['amma', 78, true],
+  ['يس', 36], ['ياسين', 36], ['يسن', 36], ['yaseen', 36], ['yasin', 36], ['ya sin', 36], ['yaa seen', 36],
+  ['قد سمع', 58], ['الم نشرح', 94], ['الانشراح', 94], ['سبح', 87, true], ['الدهر', 76], ['هل اتي', 76],
+  ['بني اسرائيل', 17], ['الملائكه', 35], ['المؤمن', 40], ['حم السجده', 41], ['السجده', 32], ['التنزيل', 32],
+  ['اقرا', 96, true], ['اقرا باسم ربك', 96], ['القتال', 47], ['الكافرين', 109],
+];
 
 function buildSurahIndex() {
   const list = [];
@@ -103,6 +120,9 @@ function buildSurahIndex() {
     for (const v of [...variants]) if (/[a-z]ah$/.test(v)) variants.add(v.slice(0, -1));
     for (const v of variants) list.push({ v, num });
   }
+  // Names teachers often use instead of the official one. "weak" ones are also everyday words
+  // ("عم" is also "is doing" in Levantine), so they only count when no other surah is said.
+  for (const [v, num, weak] of ALIASES) list.push({ v: normalize(v), num, weak: Boolean(weak) });
   // Longest first, so "al imran" wins over "imran", and "an naba" over "naba".
   return list.sort((x, y) => y.v.length - x.v.length);
 }
@@ -113,13 +133,16 @@ export function findSurah(text) {
   SURAH_INDEX ||= buildSurahIndex();
   const padded = ` ${text} `;
   let best = null;
-  for (const { v, num } of SURAH_INDEX) {
+  let weakBest = null;
+  for (const { v, num, weak } of SURAH_INDEX) {
     const at = padded.indexOf(` ${v} `);
-    if (at >= 0 && (best === null || at < best.at || (at === best.at && v.length > best.len))) {
-      best = { at, num, len: v.length, v };
+    if (at < 0) continue;
+    const cur = weak ? weakBest : best;
+    if (cur === null || at < cur.at || (at === cur.at && v.length > cur.len)) {
+      if (weak) weakBest = { at, num, len: v.length, v }; else best = { at, num, len: v.length, v };
     }
   }
-  return best;
+  return best || weakBest;
 }
 
 export function surahAyahCount(num) {
@@ -219,16 +242,30 @@ export function parseTranscript(transcript, { halaqa, students }) {
   let text = wordsToDigits(normalize(transcript));
   const result = { studentId: null, akhlaq: null, parts: {}, next: null };
 
-  // Student: the longest student name that appears as whole words.
-  let bestName = null;
+  // Student: match the English and the Arabic name, as whole words ("وبلال" = "and Bilal" counts too).
+  // Longest names first, so "Abdullah Omar" wins over "Omar".
+  const names = [];
   for (const s of students) {
-    const n = normalize(s.name);
-    if (n && ` ${text} `.includes(` ${n} `) && (!bestName || n.length > bestName.n.length)) bestName = { n, id: s.id };
+    for (const raw of [s.name, s.nameAr]) {
+      const n = raw ? normalize(raw) : '';
+      if (n) names.push({ n, id: s.id });
+    }
   }
-  if (bestName) {
-    result.studentId = bestName.id;
-    text = ` ${text} `.replace(` ${bestName.n} `, ' ').trim();
+  names.sort((a, b) => b.n.length - a.n.length);
+  const found = [];
+  let rest = ` ${text} `;
+  for (const { n, id } of names) {
+    for (const form of [` ${n} `, ` و${n} `]) {
+      if (rest.includes(form)) {
+        if (!found.includes(id)) found.push(id);
+        rest = rest.replace(form, ' ');
+      }
+    }
   }
+  text = rest.replace(/ و /g, ' ').replace(/\s+/g, ' ').trim();
+  if (found.length === 1) result.studentId = found[0];
+  // Two students in one sentence: do not guess. The form tells the teacher to say one at a time.
+  if (found.length > 1) result.manyStudents = found;
 
   // Akhlaq (behavior), said anywhere in the sentence.
   const ak = text.match(/(akhlaq|akhlak|akhlaaq|behaviou?r|manners|adab|الاخلاق|اخلاقه|اخلاق|سلوكه|السلوك|سلوك|ادبه|ادب)\D{0,20}?(\d+)( ?(out of|من) ?10)?/);
@@ -260,6 +297,6 @@ export function parseTranscript(transcript, { halaqa, students }) {
     result.next.surah = today.surah;
   }
 
-  result.found = Boolean(result.studentId || result.akhlaq != null || result.next || Object.keys(result.parts).length);
+  result.found = Boolean(result.studentId || result.manyStudents || result.akhlaq != null || result.next || Object.keys(result.parts).length);
   return result;
 }

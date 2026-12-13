@@ -2,6 +2,7 @@
 // (Split out of app.js in v1.16.0; nothing in the code changed.)
 
 import * as store from '../store.js';
+import { stuckCard } from './outbox.js';
 import { render } from '../app.js';
 import { isDemo } from '../config.js';
 import { setLang, t } from '../i18n.js';
@@ -50,6 +51,7 @@ export async function renderHome() {
       ${school ? `<a class="card row" href="#/school" style="text-decoration:none;color:inherit">
         <span class="grow"><span class="muted small">${t('school')}</span><br><strong>${esc(school.name)}</strong></span>
         <span class="pill">${t(`role_${school.role}`)}</span></a>` : ''}
+      ${isDemo() ? '' : stuckCard()}
       ${installCard()}
       <h2>${t('halaqat')}</h2>
       ${cards.join('') || `<div class="empty-state">${t('noHalaqat')}</div>`}

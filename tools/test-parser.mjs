@@ -2,7 +2,7 @@
 import { parseTranscript, wordsToDigits, normalize } from '../js/parser.js';
 import assert from 'node:assert/strict';
 
-const students = [{ id: 'a', name: 'Ahmad' }, { id: 'y', name: 'Yusuf' }, { id: 'm', name: 'محمد' }];
+const students = [{ id: 'a', name: 'Ahmad', nameAr: 'أحمد' }, { id: 'y', name: 'Yusuf' }, { id: 'm', name: 'محمد' }, { id: 'b', name: 'Bilal', nameAr: 'بلال' }];
 const hifz3 = { program: 'hifz', parts: ['new', 'near', 'far'] };
 const hifz1 = { program: 'hifz', parts: ['new'] };
 const qaida = { program: 'qaida', parts: ['main'] };
@@ -42,7 +42,38 @@ const cases = [
     'Ahmad Al-Fatiha 1 to 50',
     hifz1,
     { studentId: 'a', parts: { new: { surah: 1, fromAyah: 1 } } }],
+  // Review of Dec 2026: Arabic names, hundreds, common surah names, two students.
+  ['Arabic name of a student',
+    'أحمد الملك من ١ إلى ١٥ تسعين بالمية',
+    hifz1,
+    { studentId: 'a', parts: { new: { surah: 67, fromAyah: 1, toAyah: 15, score: 90 } } }],
+  ['Hundreds in Arabic (Al-Baqarah)',
+    'بلال حفظ جديد البقرة من مئتين وخمسة وخمسين إلى مئتين وسبعة وخمسين',
+    hifz3,
+    { studentId: 'b', parts: { new: { surah: 2, fromAyah: 255, toAyah: 257 } } }],
+  ['Hundreds in English',
+    'Ahmad Al-Baqarah from two hundred fifty five to two hundred and fifty seven',
+    hifz1,
+    { studentId: 'a', parts: { new: { surah: 2, fromAyah: 255, toAyah: 257 } } }],
+  ['Tabarak and Yaseen',
+    'Bilal Yaseen 1 to 12',
+    hifz1,
+    { studentId: 'b', parts: { new: { surah: 36, fromAyah: 1, toAyah: 12 } } }],
+  ['Amma',
+    'بلال عم من 1 الى 20',
+    hifz1,
+    { studentId: 'b', parts: { new: { surah: 78, fromAyah: 1, toAyah: 20 } } }],
+  ['"عم" as a verb does not beat the real surah',
+    'بلال عم يحفظ تبارك من 1 الى 10',
+    hifz1,
+    { studentId: 'b', parts: { new: { surah: 67, fromAyah: 1, toAyah: 10 } } }],
+  ['Two students: do not guess',
+    'أحمد وبلال الملك من 1 الى 5',
+    hifz1,
+    { studentId: null, manyStudents: ['a', 'b'] }],
 ];
+assert.equal(wordsToDigits(normalize('مية وعشرين')), '120');
+assert.equal(wordsToDigits(normalize('ثلاثمية')), '300');
 
 let failed = 0;
 for (const [name, text, halaqa, expected] of cases) {

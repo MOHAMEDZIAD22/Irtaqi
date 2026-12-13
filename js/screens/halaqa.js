@@ -25,7 +25,7 @@ export async function renderHalaqaForm(halaqa) {
     const teachers = await store.account.schoolTeachers(school.id);
     const me = (await store.account.currentUser())?.id;
     const linked = halaqa ? await store.account.halaqaTeacherIds(halaqa.id) : [me];
-    teacherBoxes = `<label>${t('teachers')}</label>` + teachers.map((x) =>
+    teacherBoxes = `<div class="label-like" id="lblTeachers">${t('teachers')}</div>` + teachers.map((x) =>
       `<label class="check"><input type="checkbox" name="teacher" value="${x.id}" ${linked.includes(x.id) ? 'checked' : ''}> ${esc(x.name)}</label>`).join('');
   }
   app.innerHTML = `
@@ -51,7 +51,7 @@ export async function renderHalaqaForm(halaqa) {
           <div class="muted small">${t('qaidaLessonsHelp')}</div>
         </div>
         <div id="parts-wrap">
-          <label>${t('parts')}</label>
+          <div class="label-like" id="lblParts">${t('parts')}</div>
           <div class="muted small">${t('partsHelp')}</div>
           ${partBox('new')}${partBox('near')}${partBox('far')}
         </div>

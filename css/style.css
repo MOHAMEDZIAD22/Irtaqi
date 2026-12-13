@@ -146,6 +146,7 @@ a.card:active { background: var(--primary-soft); }
 .tabs a.active { background: var(--primary); border-color: var(--primary); color: #fff; }
 
 label { display: block; font-size: 14px; color: var(--muted); margin: 10px 0 4px; }
+.label-like { display: block; font-size: 14px; color: var(--muted); margin: 10px 0 4px; }
 input[type="text"], input[type="date"], select, textarea {
   width: 100%;
   min-height: 44px;
@@ -398,3 +399,6 @@ hr.soft { border: 0; border-top: 1px solid var(--line, #e5e3dc); margin: 14px 0;
 .privacy ul { padding-inline-start: 20px; margin: 6px 0; }
 .privacy li { margin: 4px 0; }
 .privacy p { line-height: 1.7; }
+/* v1.17: wrong number in the form, and the "not sent" warning */
+input.invalid, select.invalid { border-color: #b3261e !important; box-shadow: 0 0 0 3px rgba(179, 38, 30, .15); }
+a.warn-card { display: block; text-decoration: none; color: #7a1e16; background: #fdecea; border-color: #f2b8b5; }

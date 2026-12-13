@@ -2,7 +2,7 @@
 //
 // Lesson 8 (Ghiras v146-147): RAISE VERSION WITH EVERY CHANGE.
 // A new VERSION makes the browser install the new files; app.js then reloads the page once.
-const VERSION = 'irtaqi-v1.16.0';
+const VERSION = 'irtaqi-v1.17.0';
 
 const FILES = [
   './',
@@ -15,6 +15,8 @@ const FILES = [
   'js/progress.js',
   'js/backup.js',
   'js/screens/privacy.js',
+  'js/screens/outbox.js',
+  'js/validate.js',
   'js/ui.js',
   'js/notify.js',
   'js/install.js',
@@ -47,6 +49,7 @@ const FILES = [
   'icons/icon-180.png',
   'icons/icon-192.png',
   'icons/icon-512.png',
+  'icons/icon-maskable-512.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -62,30 +65,41 @@ self.addEventListener('activate', (event) => {
 });
 
 // Network first for our own files (so updates show up fast), cache when offline.
+// On a weak connection, the saved copy is shown after 4 seconds instead of waiting.
+// Only good answers (200 OK) are saved, never a 404 or an error page.
 // The Supabase library from the CDN is cached too, so the app opens without internet.
 // (Only files are cached here. This file never touches the teacher's data.)
+const SLOW_NETWORK_MS = 4000;
+
+function saveCopy(req, res) {
+  if (!res || !res.ok) return;
+  const copy = res.clone();
+  caches.open(VERSION).then((c) => c.put(req, copy));
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== 'GET') return;
   if (url.hostname === 'cdn.jsdelivr.net') {
-    event.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-      const copy = res.clone();
-      caches.open(VERSION).then((c) => c.put(req, copy));
-      return res;
-    })));
+    // Versions are pinned in the address, so a saved copy is always the right one.
+    event.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => { saveCopy(req, res); return res; })));
     return;
   }
   if (url.origin !== location.origin) return;
-  event.respondWith(
+  event.respondWith(new Promise((resolve) => {
+    let done = false;
+    const finish = (res) => { if (!done && res) { done = true; resolve(res); } };
+    const fromCache = () => caches.match(req, { ignoreSearch: true });
+    // Slow network: use the saved copy if there is one (otherwise keep waiting for the network).
+    const timer = setTimeout(() => { fromCache().then(finish); }, SLOW_NETWORK_MS);
     fetch(req)
-      .then((res) => {
-        const copy = res.clone();
-        caches.open(VERSION).then((c) => c.put(req, copy));
-        return res;
-      })
-      .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match('index.html'))),
-  );
+      .then((res) => { clearTimeout(timer); saveCopy(req, res); finish(res); })
+      .catch(async () => {
+        clearTimeout(timer);
+        finish((await fromCache()) || (await caches.match('index.html')) || Response.error());
+      });
+  }));
 });
 
 // Notifications from the 'notify' server function (attendance, recitations, reports).

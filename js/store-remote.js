@@ -17,7 +17,7 @@ export function doneRecovering() { recovering = false; }
 // Load the Supabase library only when it is needed (demo mode never loads it).
 export async function db() {
   if (client) return client;
-  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm');
   client = createClient(SUPABASE_URL, SUPABASE_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
   });
@@ -57,7 +57,13 @@ async function cachedRead(key, fn) {
 const OUTBOX = 'irtaqi.outbox';
 const readOutbox = () => { try { return JSON.parse(localStorage.getItem(OUTBOX) || '[]'); } catch { return []; } };
 const writeOutbox = (items) => localStorage.setItem(OUTBOX, JSON.stringify(items));
-export const pendingCount = () => readOutbox().length;
+// Each item remembers which teacher saved it. Another teacher on the same phone never sends
+// or sees it; it waits until its own teacher logs in again. (Old items without uid: anyone.)
+let myUid = null;
+const mine = (x) => !x.uid || x.uid === myUid;
+export const pendingCount = () => readOutbox().filter((x) => mine(x) && !x.stuck).length;
+// Items the server refused (wrong numbers, no permission ...): shown to the teacher to fix.
+export const stuckItems = () => readOutbox().filter((x) => mine(x) && x.stuck);
 
 async function sendItem(item) {
   const c = await db();
@@ -69,31 +75,46 @@ async function sendItem(item) {
   }
 }
 
+function updateItem(qid, change) {
+  writeOutbox(readOutbox().map((x) => (x.qid === qid ? { ...x, ...change } : x)));
+}
+
 let flushing = false;
 // Try to send everything waiting in the outbox. Returns how many were sent.
-export async function flushOutbox() {
+// retryStuck: also try the refused ones again (the "Try again" button).
+export async function flushOutbox({ retryStuck = false } = {}) {
   if (flushing || !navigator.onLine) return 0;
   flushing = true;
   let sent = 0;
   try {
+    myUid = (await currentUser())?.id || null;
+    if (!myUid) return 0;
     for (const item of readOutbox()) {
+      if (!mine(item) || (item.stuck && !retryStuck)) continue;
       try {
         await sendItem(item);
         writeOutbox(readOutbox().filter((x) => x.qid !== item.qid));
         sent++;
       } catch (e) {
         if (isNetworkError(e)) break; // still offline: try again later
-        // A real error (for example no permission): keep it, so nothing is lost silently.
-        console.warn('Outbox item failed', e);
+        // A real error: keep it (nothing is lost) but mark it, so the teacher sees it and can fix it.
+        console.warn('Outbox item refused', e);
+        updateItem(item.qid, { stuck: true, error: String(e?.message || e).slice(0, 200), failedAt: new Date().toISOString() });
       }
     }
   } finally { flushing = false; }
   return sent;
 }
 
+// Only the teacher's own tap (with a confirm) removes a stuck item.
+export function removeStuck(qid) {
+  writeOutbox(readOutbox().filter((x) => x.qid !== qid));
+}
+
 // Send now if possible, otherwise keep it in the outbox. Returns true if it went online.
 async function sendOrQueue(item) {
   item.qid = crypto.randomUUID();
+  item.uid = (await currentUser())?.id || null;
   if (navigator.onLine) {
     try { await sendItem(item); return true; } catch (e) { if (!isNetworkError(e)) throw e; }
   }
@@ -105,7 +126,9 @@ async function sendOrQueue(item) {
 
 export async function currentUser() {
   const { data } = await (await db()).auth.getSession();
-  return data.session?.user || null;
+  const user = data.session?.user || null;
+  myUid = user?.id || null;
+  return user;
 }
 
 // Turn the server's English error codes into a key the app can translate.
@@ -160,6 +183,27 @@ export async function signInWithGoogle() {
 
 export async function signOut() {
   await (await db()).auth.signOut();
+  // The cached copies of students and sessions belong to this teacher: remove them, so the
+  // next person on this phone cannot read them offline. These are only copies of what is on
+  // the server. Unsent work in the outbox is NOT removed: it stays tagged with this teacher
+  // and is sent when they log in again (nobody else sees or sends it).
+  forgetCache();
+  myUid = null;
+}
+
+export function forgetCache() {
+  const keys = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && k.startsWith('irtaqi.cache.')) keys.push(k);
+  }
+  keys.forEach((k) => localStorage.removeItem(k));
+}
+
+// How many unsent items this teacher has (used to warn before logging out).
+export async function myPendingCount() {
+  myUid = (await currentUser())?.id || null;
+  return readOutbox().filter((x) => x.uid === myUid || !x.uid).length;
 }
 
 // ---------- Schools ----------
@@ -351,7 +395,7 @@ export async function saveSession(s) {
     score: p.score == null ? null : Math.max(0, Math.min(100, p.score)),
     mistakes_hifz: p.mistakesHifz ?? null, mistakes_tajweed: p.mistakesTajweed ?? null,
   }));
-  const online = await sendOrQueue({ kind: 'session', session, parts });
+  const online = await sendOrQueue({ kind: 'session', session, parts, record: { ...s, parts: s.parts || [] } });
   return { ...s, id, queued: !online };
 }
 

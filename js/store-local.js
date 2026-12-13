@@ -304,3 +304,7 @@ export async function getParentView(token) {
     .filter(([, row]) => row && row.student.id === student.id).map(([k]) => k);
   return { student, halaqa, school: '', sessions, awards, attendance: await listAttendanceForStudent(student.id) };
 }
+
+// The demo saves straight to this phone, so nothing is ever stuck.
+export const stuckItems = () => [];
+export function removeStuck() {}
