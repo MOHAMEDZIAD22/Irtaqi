@@ -105,7 +105,9 @@ export function pagesBetween(sessions, from, to) {
 }
 
 // Noorani Qaida: the highest lesson reached, out of the book's lesson count.
-export function qaidaProgress(sessions, totalLessons, today) {
+// The halaqa may cover part of the book (a level): first..last lesson, e.g. 4..9.
+// Progress and the finish date count only that range.
+export function qaidaProgress(sessions, totalLessons, today, firstLesson = 1) {
   const withLesson = sessions
     .flatMap((s) => (s.parts || []).filter((p) => p.lesson != null).map((p) => ({ date: s.date, lesson: p.lesson })))
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -121,7 +123,9 @@ export function qaidaProgress(sessions, totalLessons, today) {
     const [y, m, d] = today.split('-').map(Number);
     finish = new Date(y, m - 1, d + days);
   }
-  return { lesson: now, total: totalLessons, percent: Math.min(100, (now / totalLessons) * 100), perWeek, finish, needMoreHistory: historyDays < 14 };
+  const span = Math.max(1, totalLessons - firstLesson + 1);
+  const done = Math.max(0, Math.min(span, now - firstLesson + 1));
+  return { lesson: now, total: totalLessons, first: firstLesson, percent: (done / span) * 100, perWeek, finish, needMoreHistory: historyDays < 14 };
 }
 
 export const QURAN = { pages: TOTAL_PAGES, ayahs: TOTAL_AYAHS };

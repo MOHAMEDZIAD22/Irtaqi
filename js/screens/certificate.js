@@ -44,7 +44,7 @@ export async function renderParentCertificate(token, awardKey, param, langArg) {
   const earned = awardKey === 'juz'
     ? (hifzProgress(sessions, todayISO())?.juz[Number(param) - 1] ?? 0) >= 1
     : awardKey === 'qaidaDone'
-      ? (qaidaProgress(sessions, h.qaidaLessons || 17, todayISO())?.lesson ?? 0) >= (h.qaidaLessons || 17)
+      ? (qaidaProgress(sessions, h.qaidaLessons || 17, todayISO(), h.qaidaStart || 1)?.lesson ?? 0) >= (h.qaidaLessons || 17)
       : (view.awards || []).includes(awardKey);
   if (!earned) return renderNotFound();
   const lang = langArg === 'ar' || langArg === 'en' ? langArg : getLang();
@@ -78,7 +78,12 @@ export function drawCertificate({ student, h, school, awardKey, param, lang, bac
   const q = lang === 'ar' ? ['«', '»'] : ['“', '”'];
   const title = weekly ? L('certTitle') : L('certDoneTitle');
   const forLine = weekly ? L('certFor') : L('certDoneFor');
-  const what = awardKey === 'juz' ? `${L('juz')} ${digits(param)}` : awardKey === 'qaidaDone' ? L('prog_qaida') : L(awardKey);
+  // A level (part of the book) says which lessons, e.g. "Noorani Qaida (lessons 4–9)".
+  const qaidaLevel = (h.qaidaStart || 1) > 1 || (h.qaidaLessons || 17) < 17;
+  const qaidaWhat = qaidaLevel
+    ? `${L('prog_qaida')} (${L('qaidaRangeShort').replace('{a}', digits(h.qaidaStart || 1)).replace('{b}', digits(h.qaidaLessons || 17))})`
+    : L('prog_qaida');
+  const what = awardKey === 'juz' ? `${L('juz')} ${digits(param)}` : awardKey === 'qaidaDone' ? qaidaWhat : L(awardKey);
   let hash = 0;
   for (const ch of String(student.id)) hash = (hash * 31 + ch.charCodeAt(0)) % 10000;
   const serial = `${L('certNo')} ${digits(`${dateToISO(end).replace(/-/g, '')}-${String(hash).padStart(4, '0')}`)}`;

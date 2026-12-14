@@ -47,9 +47,13 @@ export async function renderHalaqaForm(halaqa) {
           ${['hifz', 'tajweed', 'qaida'].map((p) => `<option value="${p}" ${h.program === p ? 'selected' : ''}>${t(`prog_${p}`)}</option>`).join('')}
         </select>
         <div id="qaida-wrap">
-          <label for="qlessons">${t('qaidaLessons')}</label>
-          <input type="text" inputmode="numeric" id="qlessons" value="${h.qaidaLessons || 17}">
-          <div class="muted small">${t('qaidaLessonsHelp')}</div>
+          <div class="grid2">
+            <div><label for="qstart">${t('qaidaFrom')}</label>
+              <input type="text" inputmode="numeric" id="qstart" value="${h.qaidaStart || 1}"></div>
+            <div><label for="qlessons">${t('qaidaTo')}</label>
+              <input type="text" inputmode="numeric" id="qlessons" value="${h.qaidaLessons || 17}"></div>
+          </div>
+          <div class="muted small">${t('qaidaRangeHelp')}</div>
         </div>
         <div id="parts-wrap">
           <div class="label-like" id="lblParts">${t('parts')}</div>
@@ -79,7 +83,10 @@ export async function renderHalaqaForm(halaqa) {
     if (!name) return toast(t('needName'), true);
     let parts = $$('input[name="part"]:checked').map((c) => c.value);
     if (!parts.length) parts = ['new'];
-    const saved = await store.saveHalaqa({ ...(halaqa || {}), name, nameAr, program: $('#program').value, parts, qaidaLessons: Math.max(1, Math.min(60, readNumber($('#qlessons').value) || 17)) });
+    // Qaida lessons: first..last of this halaqa (a level of the book, or the whole book).
+    const qEnd = Math.max(1, Math.min(60, readNumber($('#qlessons').value) || 17));
+    const qStart = Math.max(1, Math.min(qEnd, readNumber($('#qstart').value) || 1));
+    const saved = await store.saveHalaqa({ ...(halaqa || {}), name, nameAr, program: $('#program').value, parts, qaidaLessons: qEnd, qaidaStart: qStart });
     if (!isDemo()) await store.account.setHalaqaTeachers(saved.id, $$('input[name="teacher"]:checked').map((c) => c.value));
     location.hash = `#/h/${saved.id}`;
   });

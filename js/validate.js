@@ -30,11 +30,12 @@ function checkRange(scope, data, { needSurah }) {
   return null;
 }
 
-export function validateSession(session, { program, qaidaLessons = 60 } = {}) {
+export function validateSession(session, { program, qaidaLessons = 60, qaidaStart = 1 } = {}) {
+  const first = qaidaStart || 1;
   for (const p of session.parts || []) {
     const scope = `part:${p.part}`;
     if (program === 'qaida') {
-      if (p.lesson != null && (!isInt(p.lesson) || p.lesson < 1 || p.lesson > qaidaLessons)) return { scope, key: 'lesson', error: 'errLesson', n: qaidaLessons };
+      if (p.lesson != null && (!isInt(p.lesson) || p.lesson < first || p.lesson > qaidaLessons)) return { scope, key: 'lesson', error: 'errLesson', n: qaidaLessons, a: first };
       if (p.page != null && (!isInt(p.page) || p.page < 1 || p.page > 200)) return { scope, key: 'page', error: 'errPage' };
     } else {
       const r = checkRange(scope, p, { needSurah: true });
@@ -48,7 +49,7 @@ export function validateSession(session, { program, qaidaLessons = 60 } = {}) {
   const n = session.next;
   if (n) {
     if (program === 'qaida') {
-      if (n.lesson != null && (!isInt(n.lesson) || n.lesson < 1 || n.lesson > qaidaLessons)) return { scope: 'next', key: 'lesson', error: 'errLesson', n: qaidaLessons };
+      if (n.lesson != null && (!isInt(n.lesson) || n.lesson < first || n.lesson > qaidaLessons)) return { scope: 'next', key: 'lesson', error: 'errLesson', n: qaidaLessons, a: first };
       if (n.page != null && (!isInt(n.page) || n.page < 1 || n.page > 200)) return { scope: 'next', key: 'page', error: 'errPage' };
     } else {
       const r = checkRange('next', n, { needSurah: true });

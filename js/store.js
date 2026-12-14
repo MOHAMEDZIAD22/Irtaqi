@@ -26,7 +26,7 @@ export const listSessionsForHalaqa = call('listSessionsForHalaqa');
 // (The record form checks first with the halaqa's program, to point at the field.)
 export const saveSession = async (s, rules) => {
   const program = rules?.program || ((s.parts || []).some((p) => p.lesson != null) ? 'qaida' : 'hifz');
-  const problem = validateSession(s, { program, qaidaLessons: rules?.qaidaLessons || 60 });
+  const problem = validateSession(s, { program, qaidaLessons: rules?.qaidaLessons || 60, qaidaStart: rules?.qaidaStart || 1 });
   if (problem) throw new Error(problem.error);
   return impl().saveSession(s);
 };

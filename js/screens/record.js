@@ -365,10 +365,10 @@ export async function renderRecord(h, preselectId) {
   }
 
   // Point at the wrong field and say what is wrong.
-  function showProblem({ scope, key, error, n }) {
+  function showProblem({ scope, key, error, n, a }) {
     const el = $(`[data-scope="${scope}"][data-key="${key}"]`);
     const label = el?.closest('div')?.querySelector('label')?.textContent || '';
-    toast(`${label ? `${label}: ` : ''}${t(error).replace('{n}', n ?? '')}`, true);
+    toast(`${label ? `${label}: ` : ''}${t(error).replace('{n}', n ?? '').replace('{a}', a ?? 1)}`, true);
     if (el) {
       reveal(el);
       el.classList.add('invalid');
@@ -397,7 +397,7 @@ export async function renderRecord(h, preselectId) {
       $('#notes').value = r.notes || '';
       if (r.notes || r.kind === 'test' || r.date !== todayISO()) reveal($('#notes'));
       if (r.kind === 'test') { $('#isTest').checked = true; $('#testTitle').hidden = false; $('#testTitle').value = r.testTitle || ''; }
-      const problem = validateSession(r, { program: h.program, qaidaLessons: h.qaidaLessons || 17 });
+      const problem = validateSession(r, { program: h.program, qaidaLessons: h.qaidaLessons || 17, qaidaStart: h.qaidaStart || 1 });
       if (problem) setTimeout(() => showProblem(problem), 300);
       else toast(t('stuckFixHint'));
     }
@@ -444,9 +444,9 @@ export async function renderRecord(h, preselectId) {
         testTitle: $('#isTest').checked ? ($('#testTitle').value.trim() || t('weeklyTest')) : '',
       };
       // Check the numbers first (ayah 9 to 3, 150%, -4 mistakes ... are refused here).
-      const problem = validateSession(record, { program: h.program, qaidaLessons: h.qaidaLessons || 17 });
+      const problem = validateSession(record, { program: h.program, qaidaLessons: h.qaidaLessons || 17, qaidaStart: h.qaidaStart || 1 });
       if (problem) { showProblem(problem); return; }
-      const saved = await store.saveSession(record, { program: h.program, qaidaLessons: h.qaidaLessons || 17 });
+      const saved = await store.saveSession(record, { program: h.program, qaidaLessons: h.qaidaLessons || 17, qaidaStart: h.qaidaStart || 1 });
       // This replaced a session that was stuck in the outbox: remove the stuck copy.
       if (fixingQid) { store.removeStuck(fixingQid); fixingQid = null; }
       const name = dn(students.find((s) => s.id === studentId) || { name: '' });

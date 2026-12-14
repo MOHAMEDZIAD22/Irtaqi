@@ -293,7 +293,7 @@ export async function setHalaqaTeachers(halaqaId, teacherIds) {
 
 // ---------- Halaqat ----------
 
-const halaqaToApp = (h) => h && ({ id: h.id, schoolId: h.school_id, name: h.name, nameAr: h.name_ar || '', program: h.program, parts: h.parts, qaidaLessons: h.qaida_lessons || 17 });
+const halaqaToApp = (h) => h && ({ id: h.id, schoolId: h.school_id, name: h.name, nameAr: h.name_ar || '', program: h.program, parts: h.parts, qaidaLessons: h.qaida_lessons || 17, qaidaStart: h.qaida_start || 1 });
 
 export async function listHalaqat() {
   const school = await currentSchool();
@@ -311,12 +311,12 @@ export async function saveHalaqa(h) {
   const parts = h.program === 'hifz' && h.parts?.length ? h.parts : ['main'];
   const c = await db();
   if (h.id) {
-    const rows = check(await c.from('halaqat').update({ name: h.name, name_ar: h.nameAr || null, program: h.program, parts, qaida_lessons: h.qaidaLessons || 17 }).eq('id', h.id).select());
+    const rows = check(await c.from('halaqat').update({ name: h.name, name_ar: h.nameAr || null, program: h.program, parts, qaida_lessons: h.qaidaLessons || 17, qaida_start: h.qaidaStart || 1 }).eq('id', h.id).select());
     return halaqaToApp(rows[0]);
   }
   const school = await currentSchool();
   if (!school) throw new Error('No school');
-  const rows = check(await c.from('halaqat').insert({ school_id: school.id, name: h.name, name_ar: h.nameAr || null, program: h.program, parts, qaida_lessons: h.qaidaLessons || 17 }).select());
+  const rows = check(await c.from('halaqat').insert({ school_id: school.id, name: h.name, name_ar: h.nameAr || null, program: h.program, parts, qaida_lessons: h.qaidaLessons || 17, qaida_start: h.qaidaStart || 1 }).select());
   return halaqaToApp(rows[0]);
 }
 
@@ -543,7 +543,7 @@ export async function getParentView(token) {
   const awards = check(await c.rpc('parent_awards', { token, today: todayISO() })) || [];
   return {
     student: { name: data.student.name, nameAr: data.student.name_ar || '', parentLang: data.student.parent_lang },
-    halaqa: { id: data.halaqa.id, name: data.halaqa.name, nameAr: data.halaqa.name_ar || '', program: data.halaqa.program, qaidaLessons: data.halaqa.qaida_lessons || 17, parts: data.halaqa.parts || ['main'] },
+    halaqa: { id: data.halaqa.id, name: data.halaqa.name, nameAr: data.halaqa.name_ar || '', program: data.halaqa.program, qaidaLessons: data.halaqa.qaida_lessons || 17, qaidaStart: data.halaqa.qaida_start || 1, parts: data.halaqa.parts || ['main'] },
     teachers: data.teachers || [],
     school: data.school?.name || '',
     sessions: (data.sessions || []).map(sessionToApp),

@@ -86,12 +86,13 @@ export function monthYear(d) {
 export function progressPanel(sessions, h, certBase) {
   const today = todayISO();
   if (h.program === 'qaida') {
-    const q = qaidaProgress(sessions, h.qaidaLessons || 17, today);
+    const q = qaidaProgress(sessions, h.qaidaLessons || 17, today, h.qaidaStart || 1);
     if (!q) return '';
     return `
       <section class="card">
         <strong>${t('qaidaProgress')}</strong>
         <div class="big-stat">${t('lessonOf').replace('{x}', q.lesson).replace('{n}', q.total)}</div>
+        ${q.first > 1 ? `<div class="muted small">${t('qaidaRange').replace('{a}', q.first).replace('{b}', q.total)}</div>` : ''}
         <div class="bar"><span style="width:${q.percent.toFixed(1)}%"></span></div>
         ${q.lesson >= q.total && certBase ? `<div class="btn-row"><a class="btn secondary" href="${certBase}/qaidaDone/x">🎓 ${t('qaidaDoneCert')}</a></div>` : ''}
         <div class="muted small" style="margin-top:8px">${q.finish ? `${t('expectedQaida')}: <strong>${monthYear(q.finish)}</strong> ${t('inshaAllah')}` : q.needMoreHistory ? t('estimateLaterQaida') : t('keepGoing')}</div>
